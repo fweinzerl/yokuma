@@ -71,6 +71,9 @@ inline constexpr std::uint32_t kThreadExitStub = 0x08800000u;
 inline constexpr std::uint32_t kInterruptReturnStub = 0x08800004u;
 inline constexpr std::uint32_t kIdleStub = 0x08800008u;
 inline constexpr std::uint32_t kGuestCallReturnStub = 0x0880000Cu;
+// Native code calling the original code gets back through this one (host/seam).
+inline constexpr std::uint32_t kSeamReturnStub = 0x08800010u;
+// 0x08800100.. return sentinels of the cut recorder (host/record).
 // Kernel partition scratch used by the host (boot arguments, interrupt stack).
 inline constexpr std::uint32_t kBootArgumentAddress = 0x08100000u;
 inline constexpr std::uint32_t kInterruptStackTop = 0x08200000u;

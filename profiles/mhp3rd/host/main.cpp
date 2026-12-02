@@ -9,6 +9,7 @@
 #include "adhoc/session.hpp"
 
 #include "record/cut_recorder.hpp"
+#include "seam/seam.hpp"
 #include "install/game_identity.hpp"
 #include "install/user_data.hpp"
 #include "hle/hle_common.hpp"
@@ -226,7 +227,10 @@ int main(int argc, char **argv) {
         psprecomp::Runtime runtime(mhp3rd::kGuestRamBytes);
         for (const EmbeddedNid &entry : kEmbeddedNids) runtime.nids().add(entry.library, entry.nid, entry.name);
         (void)elf.load_and_relocate(runtime.memory(), mhp3rd::kLoadBase);
-        psprecomp::register_generated_functions(runtime);
+        {
+            psprecomp::FunctionRegistrationScope scope(runtime, &mhp3rd::seam::observe_registration);
+            psprecomp::register_generated_functions(runtime);
+        }
         mhp3rd::install_profile(runtime, elf, paths);
         if (sha256 == mhp3rd::install::kExecutableSha256) (void)mhp3rd::camera::prepare_game_aspect(runtime);
 #if defined(MHP3RD_CAMERA_HELPER_UNIT)

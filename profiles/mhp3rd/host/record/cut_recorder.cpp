@@ -18,6 +18,7 @@
 // The cut's own accesses come from its code recompiled for recording (make trace), loaded from bin/cuts/NAME.so.
 #include "record/cut_recorder.hpp"
 #include "record/traced_memory.hpp"
+#include "seam/cut.hpp"
 
 #include "app_paths.hpp"
 #include "kernel/kernel.hpp"
@@ -35,7 +36,6 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
 #include <dlfcn.h>
@@ -54,81 +54,8 @@ constexpr greg_t kTrapFlag = 0x100;
 // accesses kept between two dispatches; one guest function touching the data more often fails the recording
 constexpr std::size_t kAccesses = 1u << 18;
 
-// The few JSON shapes a cut description uses: objects, arrays, strings, integers.
-struct Json {
-    std::variant<std::string, long long, std::vector<Json>, std::map<std::string, Json>> value;
-    const std::string &str() const { return std::get<std::string>(value); }
-    const std::vector<Json> &array() const { return std::get<std::vector<Json>>(value); }
-    const std::map<std::string, Json> &object() const { return std::get<std::map<std::string, Json>>(value); }
-    const Json &at(const std::string &key) const {
-        const auto found = object().find(key);
-        if (found == object().end()) throw psprecomp::Error("cut recorder: cut description lacks \"" + key + "\"");
-        return found->second;
-    }
-};
-
-Json parse(const std::string &text, std::size_t &i) {
-    const auto skip = [&] {
-        while (i < text.size() && std::strchr(" \t\r\n", text[i]) != nullptr) ++i;
-    };
-    const auto expect = [&](char c) {
-        skip();
-        if (i >= text.size() || text[i] != c)
-            throw psprecomp::Error(std::string("cut recorder: expected '") + c + "' at byte " + std::to_string(i));
-        ++i;
-    };
-    skip();
-    if (i >= text.size()) throw psprecomp::Error("cut recorder: cut description ends early");
-    if (text[i] == '"') {
-        const std::size_t end = text.find('"', i + 1);
-        if (end == std::string::npos) throw psprecomp::Error("cut recorder: unterminated string");
-        std::string s = text.substr(i + 1, end - i - 1);
-        i = end + 1;
-        return {s};
-    }
-    if (text[i] == '[') {
-        ++i;
-        std::vector<Json> items;
-        skip();
-        if (text[i] == ']') return ++i, Json{items};
-        for (;;) {
-            items.push_back(parse(text, i));
-            skip();
-            if (text[i] == ']') return ++i, Json{items};
-            expect(',');
-        }
-    }
-    if (text[i] == '{') {
-        ++i;
-        std::map<std::string, Json> items;
-        skip();
-        if (text[i] == '}') return ++i, Json{items};
-        for (;;) {
-            const std::string key = parse(text, i).str();
-            expect(':');
-            items.emplace(key, parse(text, i));
-            skip();
-            if (text[i] == '}') return ++i, Json{items};
-            expect(',');
-        }
-    }
-    std::size_t used = 0u;
-    const long long n = std::stoll(text.substr(i), &used);
-    i += used;
-    return {n};
-}
-
-std::uint32_t address(const Json &j) {
-    const std::string &s = j.str();
-    std::size_t used = 0u;
-    const unsigned long value = std::stoul(s, &used, 16);
-    if (used != s.size() || s.size() != 8u) throw psprecomp::Error("cut recorder: not an address: " + s);
-    return static_cast<std::uint32_t>(value);
-}
-
-struct Range {
-    std::uint32_t start, end;
-};
+using seam::Range;
+using seam::in;
 
 enum class Kind { Entry, Tail, Call };
 
@@ -153,7 +80,7 @@ struct Recorder {
     psprecomp::Runtime *runtime{};
     std::vector<Range> code;
     // per entry, argument register to bytes to record
-    std::unordered_map<std::uint32_t, std::vector<std::pair<int, std::uint32_t>>> entries;
+    std::map<std::uint32_t, std::vector<std::pair<int, std::uint32_t>>> entries;
     // import stub to firmware function name
     std::unordered_map<std::uint32_t, std::string> imports;
     std::unordered_map<std::int32_t, std::vector<Frame>> stacks;
@@ -181,12 +108,6 @@ struct Recorder {
 Recorder &rec() {
     static Recorder r;
     return r;
-}
-
-bool in(const std::vector<Range> &ranges, std::uint32_t pc) {
-    for (const Range &r : ranges)
-        if (pc >= r.start && pc < r.end) return true;
-    return false;
 }
 
 std::string hex(std::uint32_t v) {
@@ -465,29 +386,13 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
     if (dir == nullptr) throw psprecomp::Error("cut recorder: MHP3RD_RECORD_CUT needs MHP3RD_RECORD_DIR");
     if (std::getenv("PSPRECOMP_NO_CHAIN") == nullptr)
         throw psprecomp::Error("cut recorder: needs PSPRECOMP_NO_CHAIN=1, or calls bypass dispatch");
-    std::ifstream in(cut_path);
-    if (!in) throw psprecomp::Error(std::string("cut recorder: cannot read ") + cut_path);
-    std::stringstream text;
-    text << in.rdbuf();
-    std::size_t i = 0u;
-    const Json cut = parse(text.str(), i);
-
+    const seam::Cut cut = seam::load_cut(cut_path);
     Recorder &r = rec();
     r.runtime = &runtime;
-    for (const Json &range : cut.at("code").array()) {
-        r.code.push_back({address(range.array().at(0)), address(range.array().at(1))});
-        r.ranges += (r.ranges.empty() ? "" : ",") + range.array().at(0).str() + "-" + range.array().at(1).str();
-    }
-    for (const auto &[entry, pointers] : cut.at("entries").object()) {
-        auto &list = r.entries[address(Json{entry})];
-        for (const auto &[reg, size] : pointers.object()) {
-            if (reg.size() != 2u || reg[0] != 'a' || reg[1] < '0' || reg[1] > '3')
-                throw psprecomp::Error("cut recorder: pointer argument must be a0-a3, not " + reg);
-            list.push_back({4 + (reg[1] - '0'), static_cast<std::uint32_t>(std::get<long long>(size.value))});
-        }
-    }
-    for (const Json &range : cut.at("data").array())
-        r.data.push_back({address(range.array().at(0)), address(range.array().at(1))});
+    r.code = cut.code;
+    r.ranges = cut.code_text;
+    r.entries = cut.entries;
+    r.data = cut.data;
     for (const psprecomp::PspImport &import : imports)
         r.imports[import.stub_address] = runtime.nids().resolve(import.library, import.nid).value_or(
             import.library + "_" + psprecomp::hex32(import.nid));
@@ -496,7 +401,7 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
     r.pcm.open(base + "/audio.pcm", std::ios::binary);
     if (!r.events || !r.pcm) throw psprecomp::Error("cut recorder: cannot write into " + base);
 
-    load_traced(runtime, cut.at("name").str());
+    load_traced(runtime, cut.name);
     for (std::uint32_t d = 0; d < kThreads * kDepth; ++d)
         runtime.register_function(kSentinel + 4u * d, &sentinel, "cut_recorder_return");
     psprecomp::set_runtime_pre_dispatch_hook(&on_dispatch);
@@ -518,7 +423,7 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
         sigaction(SIGTRAP, &action, nullptr);
         set_open(false);
     }
-    std::cout << "[record] cut " << cut.at("name").str() << ": " << r.code.size() << " code ranges, "
+    std::cout << "[record] cut " << cut.name << ": " << r.code.size() << " code ranges, "
               << r.entries.size() << " entries, into " << base << "\n";
 }
 

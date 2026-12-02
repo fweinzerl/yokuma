@@ -1,5 +1,6 @@
 #include "mhp3rd_profile.hpp"
 #include "record/cut_recorder.hpp"
+#include "seam/seam.hpp"
 
 #include "hle/hle_common.hpp"
 #include "kernel/kernel.hpp"
@@ -97,6 +98,7 @@ void install_profile(Runtime &runtime, const psprecomp::Elf32Image &elf, const P
         ++stubbed;
     }
     record::install_cut_recorder(runtime, imports);
+    seam::install_native_cut(runtime);
     std::cout << "HLE imports: " << imports.size() << " total, " << hle.count() << " implemented, " << stubbed
               << " logging stubs" << (strict ? " (strict mode)" : "") << "\n";
 

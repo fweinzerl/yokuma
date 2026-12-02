@@ -229,6 +229,8 @@ set(MHP3RD_HOST_SOURCES
     host/game/damage_numbers.cpp
     host/game/damage_hook.cpp
     host/record/cut_recorder.cpp
+    host/seam/cut.cpp
+    host/seam/seam.cpp
     host/game/audio_settings.cpp
     host/game/guest_ram.cpp
     host/game/game_data.cpp
@@ -245,6 +247,21 @@ set_source_files_properties(third_party/tiny_aes/aes.c PROPERTIES LANGUAGE CXX)
 # yokuma (a renderer switch, a new library's headers) do not change its
 # compile commands and rebuild all of it. Its objects still link straight into
 # the executable, which exports their symbols to the overlay libraries.
+# The native code, a Rust static library built by cargo.
+set(MHP3RD_NATIVE_DIR "${MHP3RD_PROFILE_DIR}/native")
+set(MHP3RD_NATIVE_LIB "${CMAKE_BINARY_DIR}/native/release/libyokuma_native.a")
+file(GLOB_RECURSE MHP3RD_NATIVE_SOURCES CONFIGURE_DEPENDS "${MHP3RD_NATIVE_DIR}/src/*.rs")
+add_custom_command(OUTPUT "${MHP3RD_NATIVE_LIB}"
+    COMMAND cargo build --release --manifest-path "${MHP3RD_NATIVE_DIR}/Cargo.toml"
+        --target-dir "${CMAKE_BINARY_DIR}/native"
+    DEPENDS "${MHP3RD_NATIVE_DIR}/Cargo.toml" ${MHP3RD_NATIVE_SOURCES}
+    COMMENT "Building the native code"
+    VERBATIM)
+add_custom_target(mhp3rd_native_build DEPENDS "${MHP3RD_NATIVE_LIB}")
+add_library(mhp3rd_native INTERFACE)
+target_link_libraries(mhp3rd_native INTERFACE "${MHP3RD_NATIVE_LIB}")
+add_dependencies(mhp3rd_native mhp3rd_native_build)
+
 add_library(mhp3rd_generated OBJECT ${MHP3RD_GENERATED})
 target_include_directories(mhp3rd_generated PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
@@ -273,7 +290,7 @@ target_include_directories(yokuma PRIVATE
     "${MHP3RD_PROFILE_DIR}/host"
     "${MHP3RD_PROFILE_DIR}/third_party"
     "${MHP3RD_PROFILE_DIR}/generated")
-target_link_libraries(yokuma PRIVATE psprecomp_core ${CMAKE_DL_LIBS})
+target_link_libraries(yokuma PRIVATE psprecomp_core mhp3rd_native ${CMAKE_DL_LIBS})
 if(WIN32)
     # The ad hoc client's and server's sockets, and the list of interfaces;
     # CommandLineToArgvW for the arguments as UTF-8.
@@ -910,6 +927,7 @@ target_compile_definitions(mhp3rd_imgui_font_bitmap_tests PRIVATE TEST_IMGUI_STB
 
 # Synthetic HLE suites link the real headless host with a public empty registry.
 add_library(mhp3rd_test_host STATIC ${MHP3RD_HOST_SOURCES} host/generated_stub.cpp "${MHP3RD_NIDS_INC}")
+target_link_libraries(mhp3rd_test_host PUBLIC mhp3rd_native)
 add_executable(mhp3rd_damage_numbers_tests tests/damage_numbers_tests.cpp)
 target_link_libraries(mhp3rd_damage_numbers_tests PRIVATE mhp3rd_test_host)
 target_include_directories(mhp3rd_damage_numbers_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
@@ -1000,7 +1018,7 @@ if(MHP3RD_RENDERER_TESTS)
         "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders"
         "${CMAKE_CURRENT_BINARY_DIR}/generated_version"
         "${CMAKE_CURRENT_BINARY_DIR}/generated_nids")
-    target_link_libraries(mhp3rd_renderer_ui_tests PRIVATE psprecomp_core SDL3::SDL3 Vulkan::Vulkan Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_libraries(mhp3rd_renderer_ui_tests PRIVATE psprecomp_core mhp3rd_native SDL3::SDL3 Vulkan::Vulkan Threads::Threads ${CMAKE_DL_LIBS})
     mhp3rd_use_ffmpeg(mhp3rd_renderer_ui_tests)
     if(WIN32)
         target_link_libraries(mhp3rd_renderer_ui_tests PRIVATE ws2_32 iphlpapi shell32)

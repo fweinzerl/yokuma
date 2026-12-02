@@ -19,7 +19,7 @@ Early. The game runs as it does in Yakumo, from recompiled original code; the na
 - Your own copy of the game: the disc image and its decrypted executable. Nothing from the game is included here.
 - The English fan translation is what yokuma is developed against.
 - Optional: an HD texture pack in PPSSPP's format.
-- CMake, Ninja, a C++20 compiler, Python 3, SDL3, Vulkan and `glslangValidator`.
+- CMake, Ninja, a C++20 compiler, Rust with Cargo, Python 3, SDL3, Vulkan and `glslangValidator`.
 
 ## Getting started
 
