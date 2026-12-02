@@ -837,6 +837,26 @@ endforeach()
 list(LENGTH MHP3RD_OVERLAY_METADATA MHP3RD_OVERLAY_COUNT)
 message(STATUS "mhp3rd: ${MHP3RD_OVERLAY_COUNT} overlay librar(ies) in ${MHP3RD_OVERLAY_DIR}")
 
+# A cut's code recompiled for recording by scripts/trace_cut.py; the cut recorder loads it from bin/cuts.
+file(GLOB MHP3RD_TRACED_CUTS CONFIGURE_DEPENDS "${MHP3RD_PROFILE_DIR}/generated/cuts/*/module.cpp")
+foreach(module IN LISTS MHP3RD_TRACED_CUTS)
+    get_filename_component(source_dir "${module}" DIRECTORY)
+    get_filename_component(name "${source_dir}" NAME)
+    file(GLOB sources CONFIGURE_DEPENDS "${source_dir}/*.cpp")
+    add_library(cut_${name} MODULE ${sources})
+    target_include_directories(cut_${name} PRIVATE
+        "${source_dir}" "${MHP3RD_PROFILE_DIR}/host" "${PROJECT_SOURCE_DIR}/include")
+    add_dependencies(cut_${name} yokuma)
+    target_compile_options(cut_${name} PRIVATE -O${PSPRECOMP_GENERATED_OPT_LEVEL} -g0)
+    set_target_properties(cut_${name} PROPERTIES
+        JOB_POOL_COMPILE psprecomp_generated
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        PREFIX ""
+        OUTPUT_NAME "${name}"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/cuts")
+endforeach()
+
 # Guest PCM staging validates the full mapped range before allocating.
 add_executable(mhp3rd_guest_pcm_tests
     tests/guest_pcm_tests.cpp

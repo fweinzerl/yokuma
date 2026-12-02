@@ -10,12 +10,16 @@
 //   audio_output channel, left, right, frames, offset (into audio.pcm, in samples), cut (made while the cut ran)
 //   access       code outside the cut touching the cut's data: pc (the function last dispatched), addr, write, value
 //                (the aligned word after the access), call (inside a call the cut made, so with the cut's own pointers)
+//   foreign      the cut touching memory outside its data and its own stack frames: pc, addr, size, write, value
 // Pointer bytes in mem are hex strings, null where the register does not point into guest memory.
 // The pages of the cut's data stay closed while the running thread is outside the cut. An access faults, the page opens
 // for that one instruction (the trap flag single-steps it) and closes again; the access is kept and written out at the
 // next dispatch. Accesses to the rest of those pages are let through unrecorded. x86-64 Linux only.
+// The cut's own accesses come from its code recompiled for recording (make trace), loaded from bin/cuts/NAME.so.
 #include "record/cut_recorder.hpp"
+#include "record/traced_memory.hpp"
 
+#include "app_paths.hpp"
 #include "kernel/kernel.hpp"
 #include "psprecomp/common.hpp"
 
@@ -34,6 +38,7 @@
 #include <variant>
 #include <vector>
 
+#include <dlfcn.h>
 #include <sys/mman.h>
 #include <ucontext.h>
 
@@ -132,6 +137,12 @@ struct Frame {
     std::uint32_t pc, ra, sp;
 };
 
+// host pages around one range of the cut's data
+struct Span {
+    std::uint8_t *host;
+    std::uint32_t guest, size;
+};
+
 struct Access {
     std::uint32_t pc, addr, value;
     std::int32_t thread;
@@ -149,11 +160,10 @@ struct Recorder {
     std::unordered_map<std::int32_t, std::uint32_t> slots;
     std::ofstream events, pcm;
     std::uint64_t seq{}, samples{};
+    std::string ranges;
 
-    // the cut's data and the host pages around it
     std::vector<Range> data;
-    std::uint8_t *host{};
-    std::uint32_t guest{}, span{};
+    std::vector<Span> spans;
     bool open{true};
     // the running thread, its last dispatched pc and whether it is inside a call the cut made
     std::int32_t thread{};
@@ -224,22 +234,25 @@ void results(std::ostringstream &line, const psprecomp::AllegrexContext &ctx) {
 
 void set_open(bool open) {
     Recorder &r = rec();
-    if (r.span == 0u || r.open == open) return;
-    if (mprotect(r.host, r.span, open ? PROT_READ | PROT_WRITE : PROT_NONE) != 0)
-        throw psprecomp::Error("cut recorder: mprotect failed");
+    if (r.open == open) return;
+    for (const Span &span : r.spans)
+        if (mprotect(span.host, span.size, open ? PROT_READ | PROT_WRITE : PROT_NONE) != 0)
+            throw psprecomp::Error("cut recorder: mprotect failed");
     r.open = open;
 }
 
 void on_fault(int, siginfo_t *info, void *context) {
     Recorder &r = rec();
     auto *at = static_cast<std::uint8_t *>(info->si_addr);
-    if (r.stepping || at < r.host || at >= r.host + r.span) {
+    const auto span = std::find_if(r.spans.begin(), r.spans.end(),
+        [&](const Span &s) { return at >= s.host && at < s.host + s.size; });
+    if (r.stepping || span == r.spans.end()) {
         std::signal(SIGSEGV, SIG_DFL);
         return;
     }
     auto &regs = static_cast<ucontext_t *>(context)->uc_mcontext.gregs;
-    r.page = r.host + (at - r.host) / kPage * kPage;
-    r.addr = r.guest + static_cast<std::uint32_t>(at - r.host);
+    r.page = span->host + (at - span->host) / kPage * kPage;
+    r.addr = span->guest + static_cast<std::uint32_t>(at - span->host);
     r.write = (regs[REG_ERR] & 2) != 0;
     r.stepping = true;
     mprotect(r.page, kPage, PROT_READ | PROT_WRITE);
@@ -259,7 +272,7 @@ void on_trap(int, siginfo_t *, void *context) {
             r.overflow = true;
         } else {
             std::uint32_t value;
-            std::memcpy(&value, r.host + ((r.addr & ~3u) - r.guest), 4);
+            std::memcpy(&value, r.page + (r.addr & (kPage - 4u)), 4);
             r.accesses[r.kept++] = {r.pc, r.addr, value, r.thread, r.write, r.call};
         }
     }
@@ -417,7 +430,33 @@ void post_import(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
     end(line);
 }
 
+void load_traced(psprecomp::Runtime &runtime, const std::string &name) {
+    const std::string path = (executable_path().parent_path() / "cuts" / (name + ".so")).string();
+    void *library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (library == nullptr)
+        throw psprecomp::Error("cut recorder: " + std::string(dlerror()) + "; build it with make trace CUT=" + name);
+    const auto code = reinterpret_cast<const char *(*)()>(dlsym(library, "mhp3rd_traced_code"));
+    const auto install = reinterpret_cast<void (*)(psprecomp::Runtime &)>(dlsym(library, "mhp3rd_register_traced"));
+    if (code == nullptr || install == nullptr) throw psprecomp::Error("cut recorder: " + path + " is no traced cut");
+    if (code() != rec().ranges)
+        throw psprecomp::Error("cut recorder: " + path + " holds other code ranges; rebuild it with make trace CUT=" + name);
+    install(runtime);
+}
+
 } // namespace
+
+void traced_access(std::uint32_t pc, const psprecomp::AllegrexContext &ctx, std::uint32_t addr, std::uint32_t size,
+    bool write, std::uint32_t value) {
+    Recorder &r = rec();
+    const std::int32_t thread = psprecomp::runtime_thread_uid();
+    if (!inside(thread) || in(r.data, addr)) return;
+    // the frames the cut's code built below its entry's stack pointer
+    if (addr >= ctx.gpr[29] && addr < r.stacks[thread].back().sp) return;
+    auto line = begin("foreign", thread);
+    line << ", \"pc\": " << hex(pc) << ", \"addr\": " << hex(addr) << ", \"size\": " << size << ", \"write\": "
+         << (write ? "true" : "false") << ", \"value\": " << hex(value);
+    end(line);
+}
 
 void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<psprecomp::PspImport> &imports) {
     const char *cut_path = std::getenv("MHP3RD_RECORD_CUT");
@@ -435,8 +474,10 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
 
     Recorder &r = rec();
     r.runtime = &runtime;
-    for (const Json &range : cut.at("code").array())
+    for (const Json &range : cut.at("code").array()) {
         r.code.push_back({address(range.array().at(0)), address(range.array().at(1))});
+        r.ranges += (r.ranges.empty() ? "" : ",") + range.array().at(0).str() + "-" + range.array().at(1).str();
+    }
     for (const auto &[entry, pointers] : cut.at("entries").object()) {
         auto &list = r.entries[address(Json{entry})];
         for (const auto &[reg, size] : pointers.object()) {
@@ -455,19 +496,20 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
     r.pcm.open(base + "/audio.pcm", std::ios::binary);
     if (!r.events || !r.pcm) throw psprecomp::Error("cut recorder: cannot write into " + base);
 
+    load_traced(runtime, cut.at("name").str());
     for (std::uint32_t d = 0; d < kThreads * kDepth; ++d)
         runtime.register_function(kSentinel + 4u * d, &sentinel, "cut_recorder_return");
     psprecomp::set_runtime_pre_dispatch_hook(&on_dispatch);
     psprecomp::set_runtime_pre_import_hook(&pre_import);
     psprecomp::set_runtime_post_import_hook(&post_import);
-    if (!r.data.empty()) {
-        std::uint32_t lo = r.data.front().start, hi = r.data.front().end;
-        for (const Range &d : r.data) lo = std::min(lo, d.start), hi = std::max(hi, d.end);
-        r.guest = lo / kPage * kPage;
-        r.span = (hi + kPage - 1u) / kPage * kPage - r.guest;
-        r.host = runtime.memory().raw_pointer(r.guest, r.span);
-        if (r.host == nullptr || reinterpret_cast<std::uintptr_t>(r.host) % kPage != 0u)
+    for (const Range &d : r.data) {
+        const std::uint32_t guest = d.start / kPage * kPage, size = (d.end + kPage - 1u) / kPage * kPage - guest;
+        std::uint8_t *host = runtime.memory().raw_pointer(guest, size);
+        if (host == nullptr || reinterpret_cast<std::uintptr_t>(host) % kPage != 0u)
             throw psprecomp::Error("cut recorder: the cut's data does not map to whole host pages");
+        r.spans.push_back({host, guest, size});
+    }
+    if (!r.spans.empty()) {
         struct sigaction action{};
         action.sa_sigaction = &on_fault;
         action.sa_flags = SA_SIGINFO;

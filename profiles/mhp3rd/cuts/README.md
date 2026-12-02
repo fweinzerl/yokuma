@@ -11,3 +11,5 @@ A cut is a part of the original code (`A`) that is replaced together with the pa
 | `outputs` | yokuma's measuring points where `A`+`B` hand results on to the rest of yokuma |
 
 Addresses are hexadecimal strings without `0x`.
+
+`make trace CUT=name` recompiles the cut's code on its own into `bin/cuts/name.so`, with every memory access reported; the recorder needs it and refuses one built from other code ranges.
