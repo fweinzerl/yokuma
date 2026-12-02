@@ -6,20 +6,14 @@ Guild Hall quest started straight from the village or the Hall, and on a quest i
 stamina, a frozen clock and monsters at 1 health. The same tools can be
 driven from a script through a command file.
 
-**It is for developers only.** It is not in release builds, and it never
-writes anything while ad hoc play is on, so a test cannot reach another
-player's game.
+It never writes anything while ad hoc play is on, so a test cannot reach
+another player's game.
 
 ## Turning it on
 
-| Build | What you get |
-| --- | --- |
-| Release (`-DMHP3RD_RELEASE=ON`, the builds on the releases page) | Nothing. `host/debug/` and the page are not compiled, whatever else is set |
-| Developer build (the default, `MHP3RD_RELEASE=OFF`) | Compiled in (CMake option `MHP3RD_DEBUG_MENU`, on by default; `-DMHP3RD_DEBUG_MENU=OFF` leaves it out), but hidden |
-| Developer build run with `MHP3RD_DEBUG_MENU=1` | The menu (Esc, or L3+R3) has a **Debug** tab after System |
-
-It is opt-in at run time on purpose: people who build from source to play
-never see it by accident.
+The CMake option `MHP3RD_DEBUG_MENU` (on by default) compiles it in. Run with
+`MHP3RD_DEBUG_MENU=1` and the menu (Esc, or L3+R3) has a **Debug** tab after
+System.
 
 While the game has ad hoc networking on, or is in a session, joining one or
 hosting, every write is refused and logged as refused; the page shows why.
@@ -48,7 +42,7 @@ page shows the last few.
 - **Start a quest**: *Start a quest* lists every village quest (one to six
   stars) and every Guild Hall quest (one to eight stars) the game has, in
   sections by board and stars, with the names, main monsters and fees the
-  game's own quest lists give (so a translation mod's names appear as the
+  game's own quest lists give (so a translated disc's names appear as the
   game shows them). Search by part of a name, a monster, the objective or an
   id; choosing a quest closes the menu and the hunter leaves for it as if it
   had been accepted at its counter (the Yukumo Chief's, or the Hall's) and
@@ -78,9 +72,7 @@ itself.
 - `game_state.{hpp,cpp}`: the addresses and layouts only the tools use, and
   the functions that read and change them. What the rest of the host reads
   too (the character, the game's text, the equipment kinds and their name
-  tables) is in `host/game/game_data.{hpp,cpp}`, which release builds compile
-  as well: the Mods page reads the worn armor from it
-  (EQUIPMENT_MODS.md). Both work on a small `Ram`
+  tables) is in `host/game/game_data.{hpp,cpp}`. Both work on a small `Ram`
   interface (`host/game/guest_ram.hpp`), so `tests/debug_tools_tests.cpp`
   runs them on a buffer.
 - `debug_tools.{hpp,cpp}`: the switch, the ad hoc guard, the log, the held
@@ -91,9 +83,6 @@ itself.
   flip, so a request made from it runs at once, still between frames, even
   while the menu pauses the game.
 - `debug_console.{hpp,cpp}`: the command file.
-
-Nothing outside the host changed: no runtime header, no generated code, no
-overlay.
 
 ## The command file
 
@@ -147,7 +136,7 @@ script waits for the quest's `[overlay] installed game_task` line (or polls
 ### Reproducing a bug in one place
 
 The quest commands put a test where it is needed and keep the quest from
-interrupting it, as they did for [#225](https://github.com/TeamGDB/Yakumo/issues/225)
+interrupting it, as they did for [Yakumo #225](https://github.com/TeamGDB/Yakumo/issues/225)
 (an ice wall in the Tundra):
 
 The game runs with `MHP3RD_DEBUG_MENU=1` and `MHP3RD_DEBUG_COMMANDS=cmd.txt`, on copied saves, and waits in
@@ -207,8 +196,7 @@ remain the game's own. Inspect the resulting capture: a projected point alone
 does not establish unoccluded pixels.
 
 The state machine has finite preparation/camera deadlines and reports unknown
-actors, models or terrain instead of guessing. DATA.BIN mods and held quest
-cheats are refused. Existing ad hoc guards apply before the queued request,
+actors, models or terrain instead of guessing. Held quest cheats are refused. Existing ad hoc guards apply before the queued request,
 the native initialization callback and every subsequent mutation. Target death,
 quest exit/completion or model lifetime changes end the temporary setup state.
 No gallery/progress flags, saves, actor IDs or actor health are written.
@@ -218,8 +206,7 @@ despawning. Original quest initialization owns the population and normal quest
 teardown owns its removal. The preset does not support an arena, other monsters,
 modified spawn tables or arbitrary terrain. `monsterhp` remains a health tool.
 The shared runner closes only its owned process/copies after the finite run;
-`cancel` alone does not abandon the player's ordinary quest. All encounter code
-and commands are compiled out with `MHP3RD_RELEASE=ON`.
+`cancel` alone does not abandon the player's ordinary quest.
 
 Normal **Abandon Quest** remains the in-game cleanup route. Wait for the result
 overlay and save prompt before selecting **No** when preserving a copied save;
@@ -229,12 +216,9 @@ actor destructor at `0x0A08C788`, observed the target model lifetime end, then
 returned to the village with an empty monster table and unchanged save files.
 The preset does not call these destructors directly.
 
-For repeated fixed-tick measurements and baseline/candidate comparisons, use
-the one-command private benchmark.
-
 ## What the game keeps where
 
-All addresses are for NPJB-40001, the one executable Yakumo supports, and
+All addresses are for NPJB-40001, the one executable supported, and
 were measured in the running game with the tools above: a value the game
 shows was searched for, changed in the game, searched again, and the survivor
 written to see the game follow. A community cheat list for this disc gave
@@ -366,19 +350,6 @@ the same clock, and the Bulldrome's health within the range the game gives
 it from one start to the next (900 after the counter; 774 and 900 started
 by the tool).
 
-Tested from the village with the full test save, started by `quest start` and
-from the page, each with the right map, monster, clock and *Current Quest
-Details*: 204 *Blue Bear: Arzuros* (2 stars, Misty Peaks, Arzuros), 304
-*Violent Carnival!* (Misty Peaks, Bulldrome), 309 *Toxic Troublemaker*
-(Flooded Forest, Great Wroggi), 403 *Rockslide* (Sandy Plains, Volvidon),
-505 *King of the Sky!* (Deserted Island, Rathalos), 606 *Roar of the Tundra*
-(Tundra, Tigrex; also from the page, where the search found it by
-"Tigrex"). Refused with the game's menu open and during a quest. The
-maintainer started 204 and 505 from the page, set *Monsters at 1 health*,
-hunted the Arzuros and the Rathalos with one hit each, and the quests ended
-as usual: the monster's health reached 0, the clock stopped and the hunter
-was back in the village, with more zenny after 204 (by 2,850z).
-
 **Guild Hall quests from the village.** What the Hall's departure sets
 beyond the id was checked in the traces and the code:
 
@@ -396,22 +367,6 @@ beyond the id was checked in the traces and the code:
   10614 2,750, the village's 309 1,125.
 - The counter checks the hunter's rank before it offers a quest; the tool
   does not.
-
-Started by `quest start` from the village, each with the right map,
-monsters, clock and *Current Quest Details*: 10304 *Field Trip* (3 stars,
-Great Jaggi, reward 2,400z), 10510 *Hunt the King of the Skies!* (5 stars,
-Rathalos, 6,000z), 10614 *Purple Mist in the Forest* (6 stars, two Great
-Wroggi), 10735 *Clobbering Time!* (7 stars, Volcano, Steel Uragaan then
-two Great Wroggi and a Rathalos, 15,900z). From the Hall: 10801 *Pair of
-Thunderous Roars* (8 stars, two Zinogre). After abandoning 10510 and 10304
-the hunter came back to the Hall. The page lists both boards (searched for
-"Rathalos": village and Guild Hall sections).
-
-The maintainer then started 10510 from the village on the page, hunted the
-Rathalos (4,446 health) with *Monsters at 1 health*, and the quest ended as
-usual; the hunter came back to the Guild Hall, with 10,880z more. From the
-Hall the maintainer started the village quest 101, and after it the hunter
-came back to the village. Hunter rank points were not checked.
 
 ## Not verified, and not done
 
@@ -460,8 +415,7 @@ terminated name intact. An active monster quest instead contained an unrelated
 overlay there; the return to the village and a new gathering quest without a
 large monster both cleared the valid result header. The context reader checks
 this header only under the validated quest task, without timers or guest writes.
-Successful rewards and the Abandon save prompt were recorded on Windows; other
-quest exit paths and Android still need device validation.
+Only successful rewards and the Abandon save prompt were observed.
 
 Unknown tasks and unavailable state use interface controls. These observations
 are NPJB-40001 facts from local runtime snapshots and call tracing; no game

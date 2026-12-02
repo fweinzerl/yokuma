@@ -2,6 +2,8 @@
 
 PSPRecomp separates independently written framework/profile code from third-party components with their own licenses.
 
+yokuma inherits this code from [Yakumo](https://github.com/TeamGDB/Yakumo). Where a section says code was written for this project, it was written by the Yakumo contributors.
+
 ## Framework
 
 The reusable PSPRecomp runtime, decoder, analyzer and code generator in the repository root are distributed under the MIT License. Game-specific addresses and implementations are not accepted in the reusable core.
@@ -10,21 +12,21 @@ The project may use public hardware documentation, observable program behavior a
 
 ## Decryption
 
-The framework contains no EBOOT/PRX decryption. The mhp3rd profile's installer (`profiles/mhp3rd/host/install`) prepares the game's executable from the player's own disc image: it accepts exactly one encrypted file, identified by its SHA-256, and checks its output against the SHA-256 of the executable the profile was generated from. It was written for this project from public descriptions of the file format and the crypto primitives; no code from other implementations was copied or adapted. Its AES implementation is tiny-AES-c (public domain), kept with its notice in `profiles/mhp3rd/third_party/tiny_aes`. Developers can still prepare the executable outside the project and supply it through `profiles/mhp3rd/game`.
+The repository contains no EBOOT/PRX decryption. The player supplies the decrypted executable in the game directory.
 
 ## Save data
 
-`profiles/mhp3rd/host/save_data` implements the PSP save-data format — the `PARAM.SFO` layout, the encryption of the data file and the hashes that protect a save — so that saves can be exchanged with a PSP. It was written for this project from public descriptions of the PSP save data format, with no code copied or adapted from other implementations, and checked against saves made by a PSP. Its AES-128 cipher is the same tiny-AES-c the installer uses; the self-tests check it against FIPS-197 and the CMAC built on it against RFC 4493. The fixed key values it uses are published technical constants. None of it decrypts executables.
+`profiles/mhp3rd/host/save_data` implements the PSP save-data format — the `PARAM.SFO` layout, the encryption of the data file and the hashes that protect a save — so that saves can be exchanged with a PSP. It was written for this project from public descriptions of the PSP save data format, with no code copied or adapted from other implementations, and checked against saves made by a PSP. Its AES-128 cipher is tiny-AES-c (public domain), kept with its notice in `profiles/mhp3rd/third_party/tiny_aes`; the self-tests check it against FIPS-197 and the CMAC built on it against RFC 4493. The fixed key values it uses are published technical constants. None of it decrypts executables.
 
 ## Ad hoc networking
 
-`profiles/mhp3rd/host/adhoc` and `profiles/mhp3rd/host/hle/hle_adhoc.cpp` let the game's ad hoc play reach other players through the PSP ad hoc servers players already run, or through a server Yakumo hosts itself. These servers speak two protocols that others designed, and Yakumo works with their servers and clients thanks to that work: the adhocctl matchmaking protocol (TCP 27312) of [aemu](https://github.com/MrColdbird/aemu) by MrColdbird and the relay protocol (TCP 27313) of [aemu_postoffice](https://github.com/Kethen/aemu_postoffice) by Kethen, both of which PPSSPP also speaks. Interoperating relies on these facts: the ports, opcodes and packet layouts, the relay's init record types and its block limits (10 KiB for a datagram, 50 KiB for a stream block).
+`profiles/mhp3rd/host/adhoc` and `profiles/mhp3rd/host/hle/hle_adhoc.cpp` let the game's ad hoc play reach other players through the PSP ad hoc servers players already run, or through a server the program hosts itself. These servers speak two protocols that others designed, and Yakumo works with their servers and clients thanks to that work: the adhocctl matchmaking protocol (TCP 27312) of [aemu](https://github.com/MrColdbird/aemu) by MrColdbird and the relay protocol (TCP 27313) of [aemu_postoffice](https://github.com/Kethen/aemu_postoffice) by Kethen, both of which PPSSPP also speaks. Interoperating relies on these facts: the ports, opcodes and packet layouts, the relay's init record types and its block limits (10 KiB for a datagram, 50 KiB for a stream block).
 
 The client was written for this project from those facts and the observed traffic between the game and a server, and tested against running servers. It is an independent implementation of these protocols. The PSP library calls it serves follow their public API descriptions and the game's own calls, traced while it runs.
 
 The built-in server (`server.cpp`, used by *Host a Session* and `--adhoc-server`) was also written for this project from the same protocols' facts and observed behaviour: the packet layouts, opcodes, ports and the order of the messages a server sends, checked against the project's own client. The local network discovery protocol (`discovery.cpp`) is the project's own design.
 
-The files in `profiles/mhp3rd/host/adhoc` are licensed under the GNU General Public License, version 3 or later, with the Classpath exception 2.0; `hle_adhoc.cpp` and the rest of the repository stay under the MIT License. The GPL keeps this code, and changes to it, open to the projects that share these protocols, such as aemu, aemu_postoffice, adhoc-ng and PPSSPP, which may remove the exception when they use it. Without the exception, the GPL would extend to every Yakumo build as a whole and to the mods players load; with it, the rest of Yakumo keeps its MIT terms and mods may use any license. New ad hoc networking code goes in that directory; its [README](../profiles/mhp3rd/host/adhoc/README.md) describes the boundary.
+The files in `profiles/mhp3rd/host/adhoc` are licensed under the GNU General Public License, version 3 or later, with the Classpath exception 2.0; `hle_adhoc.cpp` and the rest of the repository stay under the MIT License. The GPL keeps this code, and changes to it, open to the projects that share these protocols, such as aemu, aemu_postoffice, adhoc-ng and PPSSPP, which may remove the exception when they use it. Without the exception, the GPL would extend to every build as a whole; with it, the rest of the code keeps its MIT terms. New ad hoc networking code goes in that directory; its [README](../profiles/mhp3rd/host/adhoc/README.md) describes the boundary.
 
 ## Texture packs
 
@@ -61,14 +63,12 @@ Third-party source, binary dependencies, shader code and notices stay beside the
 | Component | Used by | License | How it is included |
 | --- | --- | --- | --- |
 | [Dear ImGui](https://github.com/ocornut/imgui) 1.92.9b | mhp3rd profile: in-game menu and setup screens | MIT | Copy in `profiles/mhp3rd/third_party/imgui` with its `LICENSE.txt`; local debug texture-ID formatting, checked texture allocation glyph rectangle validation and font bitmap validation patches are recorded in its README |
-| [tiny-AES-c](https://github.com/kokke/tiny-AES-c) | mhp3rd profile: installer and save data | Unlicense (public domain) | Unmodified copy in `profiles/mhp3rd/third_party/tiny_aes` with its `UNLICENSE` |
+| [tiny-AES-c](https://github.com/kokke/tiny-AES-c) | mhp3rd profile: save data | Unlicense (public domain) | Unmodified copy in `profiles/mhp3rd/third_party/tiny_aes` with its `UNLICENSE` |
 | [stb_truetype](https://github.com/nothings/stb) 1.26 | mhp3rd profile: game text | MIT or public domain | Single header, `profiles/mhp3rd/third_party/stb_truetype.h`, notice at its end; independently written local checks for bitmap dimensions, strides, coordinate conversion, SDF/rasterizer allocation failure and baked-glyph bounds |
 | [stb_image](https://github.com/nothings/stb) 2.30 and stb_image_write 1.16 | mhp3rd profile: texture pack images (PNG only) | MIT or public domain | Single headers from commit `2c980bb`, `profiles/mhp3rd/third_party/stb_image.h` and `stb_image_write.h`, notices at their ends; local patches check 16-bit channel conversion and PNG row-copy sizes, and validate PNG writer dimensions, strides and buffer growth with allocation-failure cleanup |
 | [xxHash](https://github.com/Cyan4973/xxHash) 0.8.3 | mhp3rd profile: texture pack keys | BSD-2-Clause | Unmodified `xxhash.h` of release v0.8.3 in `profiles/mhp3rd/third_party/xxhash` with its `LICENSE` |
-| [SDL3](https://www.libsdl.org/) | mhp3rd profile: window, input, audio output | zlib | External dependency, linked dynamically; Linux releases ship an unmodified build in `lib/` |
+| [SDL3](https://www.libsdl.org/) | mhp3rd profile: window, input, audio output | zlib | External dependency, linked dynamically |
 | [FFmpeg](https://ffmpeg.org/) (`libavcodec`, `libavutil`) | mhp3rd profile: ATRAC3 music and H.264/ATRAC3plus movie decoding (`profiles/mhp3rd/host/audio/atrac_decoder.cpp`, `profiles/mhp3rd/host/movie/avc_decoder.cpp`) | LGPL-2.1-or-later (the Windows build: LGPL-3.0-or-later) | Linked dynamically; no FFmpeg source is in the repository. By default the build downloads the unmodified [FFmpeg 7.1.5 release](https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz) (SHA-256 `de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f`) and builds it with `--enable-shared --disable-static --disable-programs --disable-doc --disable-avdevice --disable-avformat --disable-avfilter --disable-swscale --disable-swresample --disable-network --disable-autodetect --disable-everything --enable-decoder=atrac3,atrac3p,h264 --disable-x86asm --disable-debug` (`profiles/mhp3rd/cmake/FFmpeg.cmake`). On Windows it uses the unmodified prebuilt [LGPL shared build](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-06-30-13-34/ffmpeg-n7.1.5-1-g7d0e842004-win64-lgpl-shared-7.1.zip) of FFmpeg 7.1.5 (commit `7d0e842004`) from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds). The licence text and a note with the source location and configuration are copied next to the libraries. `-DMHP3RD_FFMPEG=system` uses an FFmpeg found through `pkg-config` instead |
-| [Simple Icons](https://github.com/simple-icons/simple-icons) | Website: GitHub and Discord navigation icons | CC0-1.0 | Unmodified SVGs from commit `98820a4dc8c363ca72fa2c0d294ea4a0a9bba75d` in `site/assets/` |
-| [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk) | mhp3rd releases: fallback font for Japanese text | SIL Open Font License 1.1 | Downloaded by the release build, shipped in `fonts/`; not in the repository |
 
 The notices are collected in `profiles/mhp3rd/THIRD_PARTY_NOTICES.md`.
 
@@ -85,6 +85,5 @@ The compatibility alpha-free shader independently modifies this repository's
 facts (`OpKill` and specialization constants) are used by the binary regression
 check. Arm's [Bifrost performance-counter documentation](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/mali-bifrost-family-performance-counters)
 explains why shader-dependent coverage can prevent an early depth/stencil
-update. This motivates testing a no-discard variant; actual device measurements
-and their limits belong in COMPATIBILITY.md. Hardware counter
-behavior is not inferred solely from a shader's source.
+update. This motivates testing a no-discard variant. Hardware counter behavior is
+not inferred solely from a shader's source.
