@@ -780,7 +780,7 @@ std::vector<FontChoice> catalog(bool &done) {
 
 std::string user_font_folder() {
     try {
-        return install::path_to_utf8(install::user_data_directory() / "fonts");
+        return install::path_to_utf8(install::game_directory() / "fonts");
     } catch (const std::exception &) {
         return {};
     }

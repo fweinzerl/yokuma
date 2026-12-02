@@ -115,7 +115,7 @@ void log_device(const Info &i) {
 } // namespace
 
 std::filesystem::path mappings_file() {
-    return install::user_data_directory() / "gamecontrollerdb.txt";
+    return install::game_directory() / "gamecontrollerdb.txt";
 }
 
 void load_mappings() {

@@ -128,7 +128,6 @@ if(MHP3RD_RENDERER)
             host/ui/menu.cpp
             host/ui/combat_overlay.cpp
             host/ui/save_screen.cpp
-            host/ui/setup_screens.cpp
             host/ui/text_input.cpp
             host/ui/hud_editor.cpp
             host/ui/texture_pack_screen.cpp
@@ -225,10 +224,6 @@ set(MHP3RD_HOST_SOURCES
     host/save_data/savedata_crypto.cpp
     host/save_data/savedata_store.cpp
     host/save_data/save_transfer.cpp
-    host/install/executable_preparation.cpp
-    host/install/front_end.cpp
-    host/install/installer.cpp
-    host/install/installer_dialogs.cpp
     host/install/user_data.cpp
     host/settings/settings.cpp
     host/game/data_bin.cpp
@@ -324,14 +319,7 @@ target_include_directories(Yakumo PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated
 # this checkout's game directory, and on Linux it finds the libraries it ships
 # in lib/ next to the executable and nothing else.
 option(MHP3RD_RELEASE "Build for distribution: no checkout paths, libraries from lib/ next to the executable" OFF)
-if(NOT MHP3RD_RELEASE)
-    # The checkout's profiles/mhp3rd/game, a developer fallback after the
-    # per-user data directory. Only main.cpp reads it; on the target it would be
-    # on every generated unit's command line, so moving the checkout would
-    # rebuild all of them and no other checkout could reuse their cache entries.
-    set_property(SOURCE host/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-        MHP3RD_DEFAULT_GAME_DIR="${MHP3RD_PROFILE_DIR}/game")
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(MHP3RD_RELEASE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_target_properties(Yakumo PROPERTIES
         BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "$ORIGIN/lib")
@@ -490,20 +478,6 @@ target_link_libraries(mhp3rd_settings_tests PRIVATE psprecomp_core)
 set_target_properties(mhp3rd_settings_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_settings_tests COMMAND mhp3rd_settings_tests)
-endif()
-
-# Where the data directory is (portable or per-user) and the copy of an
-# installed copy's data into a portable folder. No game data.
-add_executable(mhp3rd_data_directory_tests
-    tests/data_directory_tests.cpp
-    host/install/user_data.cpp
-    host/app_paths.cpp
-    host/platform/utf8_path.cpp)
-target_include_directories(mhp3rd_data_directory_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
-target_link_libraries(mhp3rd_data_directory_tests PRIVATE psprecomp_core)
-set_target_properties(mhp3rd_data_directory_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-if(PSPRECOMP_BUILD_TESTS)
-    add_test(NAME mhp3rd_data_directory_tests COMMAND mhp3rd_data_directory_tests)
 endif()
 
 # Screenshots: their names, and the PNG files written. Works in a temporary

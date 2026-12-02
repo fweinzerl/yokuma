@@ -1643,7 +1643,8 @@ void font_contracts() {
 int main() {
     try {
         PublicFiles environment;
-        mhp3rd::install::set_data_directory_override(environment.root / "data");
+        std::filesystem::create_directories(environment.root / "data");
+        mhp3rd::install::set_game_directory(environment.root / "data");
         memory_contracts();
         common_hle_contracts();
         scheduler_contracts();

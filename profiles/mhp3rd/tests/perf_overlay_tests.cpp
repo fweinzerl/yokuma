@@ -140,7 +140,8 @@ void history_contracts() {
 int main(int argc, char **argv) {
     const auto sandbox = std::filesystem::temp_directory_path() /
         ("yakumo-perf-" + std::to_string(perf::Clock::now().time_since_epoch().count()));
-    install::set_data_directory_override(sandbox);
+    std::filesystem::create_directories(sandbox);
+    install::set_game_directory(sandbox);
     if (argc > 1)
         check(settings::current().perf == settings::from_entries({{"video.performance", argv[1]}}).perf,
             "the environment selects the requested compact mode before settings are edited");

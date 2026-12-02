@@ -32,7 +32,8 @@
 #include "hle/hle_common.hpp"
 #include "input/bindings.hpp"
 #include "install/game_identity.hpp"
-#include "install/installer.hpp"
+#include "install/game_identity.hpp"
+#include "install/user_data.hpp"
 #include "install/user_data.hpp"
 #include "kernel/fast_forward.hpp"
 #include "platform/utf8_path.hpp"
@@ -155,7 +156,7 @@ public:
     [[nodiscard]] bool quit() const noexcept { return quit_; }
 
 private:
-    enum class Confirm { None, Quit, Setup, DeletePreset };
+    enum class Confirm { None, Quit, DeletePreset };
 
     std::string path() const;
     std::string previous_path_;
@@ -1374,7 +1375,7 @@ void Menu::network() {
                 "logs folder, to send with a problem report."})) {
         std::filesystem::path directory;
         try {
-            directory = install::user_data_directory() / "logs";
+            directory = install::game_directory() / "logs";
         } catch (const std::exception &) {
             directory = "logs";
         }
@@ -1619,7 +1620,6 @@ void Menu::system() {
     if (texture_pack_screen(back_)) return;
     if (save_screen(back_)) {
         if (take_restart_request()) {
-            install::request_restart_on_exit();
             quit_ = true;
             close_ = true;
         }
@@ -1646,7 +1646,7 @@ void Menu::system() {
 
     std::string data_dir;
     try {
-        data_dir = install::path_to_utf8(install::user_data_directory());
+        data_dir = install::path_to_utf8(install::game_directory());
     } catch (const std::exception &e) {
         data_dir = e.what();
     }
@@ -1697,9 +1697,6 @@ void Menu::system() {
         if (!SDL_OpenURL(folder_url(path_from_utf8(data_dir)).c_str()))
             std::cout << "[menu] cannot open " << data_dir << ": " << SDL_GetError() << "\n";
     }
-    if (button_row("Set Up Game Data Again…",
-            {false, {}, "Choose the disc image again, for example after moving it. The game closes first."}))
-        confirm_ = Confirm::Setup;
     texture_pack_data_rows();
 
     section("Saves:");
@@ -1708,14 +1705,7 @@ void Menu::system() {
     section("About:");
     info_row("Yakumo", std::string(kYakumoVersion));
     info_row("Game", std::string(install::kGameTitle) + " (" + install::kDiscIdDisplay + ")");
-    {
-        std::string where = data_dir;
-        try {
-            if (install::data_directory().source == install::DataSource::Portable) where += "  (portable)";
-        } catch (const std::exception &) {
-        }
-        info_row("Data folder", where);
-    }
+    info_row("Game folder", data_dir);
     if (!savedata::memory_stick().empty())
         info_row("Saves folder", install::path_to_utf8(savedata::memory_stick() / "PSP" / "SAVEDATA"));
     info_row("Graphics", "Vulkan on " + renderer().device_name());
@@ -1764,17 +1754,12 @@ bool Menu::confirm_dialog() {
             ImGui::EndPopup();
             return true;
         }
-        const bool quit = confirm_ == Confirm::Quit;
-        heading(quit ? "Quit the game?" : "Set up game data again?");
-        paragraph(quit ? "Progress since your last save is lost."
-                       : "Yakumo closes the game and opens the setup, where you choose the disc image again. "
-                         "Progress since your last save is lost.",
-            colors::kTextDim);
+        heading("Quit the game?");
+        paragraph("Progress since your last save is lost.", colors::kTextDim);
         ImGui::Dummy({0.0f, font * 0.6f});
         const float gap = font * 0.6f;
         const float width = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
-        if (big_button(quit ? "Quit" : "Close and set up", width, true)) {
-            if (!quit) install::request_setup_on_exit();
+        if (big_button("Quit", width, true)) {
             quit_ = true;
             keep_open = false;
         }

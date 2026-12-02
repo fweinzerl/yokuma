@@ -4450,7 +4450,7 @@ void VulkanRenderer::Impl::load_pipeline_cache() {
                   << (gpu_compat ? "GPU compatibility mode" : "MHP3RD_NO_PIPELINE_CACHE") << ")\n";
         return;
     }
-    pipeline_cache_path = install::user_data_directory() / "pipeline_cache.bin";
+    pipeline_cache_path = install::game_directory() / "pipeline_cache.bin";
     std::vector<char> data;
     {
         std::ifstream in(pipeline_cache_path, std::ios::binary);
@@ -5923,7 +5923,7 @@ bool VulkanRenderer::texture_pack_held() const {
 }
 
 std::filesystem::path VulkanRenderer::textures_root() {
-    return install::user_data_directory() / "textures";
+    return install::game_directory() / "textures";
 }
 
 std::string VulkanRenderer::texture_pack_folder() const {

@@ -44,7 +44,8 @@
 #include "ui/widgets.hpp"
 #include "ui/file_browser.hpp"
 #include "install/user_data.hpp"
-#include "install/installer.hpp"
+#include "install/game_identity.hpp"
+#include "install/user_data.hpp"
 #include <thread>
 #include <atomic>
 #include "ui/ui.hpp"
@@ -3529,95 +3530,6 @@ void focused_widget_contracts(gpu::VulkanRenderer &renderer) {
 
 // One finite key gesture terminates each modal. The enclosing CTest timeout
 // bounds the real UI event loop if a regression ignores this gesture.
-void setup_screen_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox) {
-    auto &layer = ui::Layer::get();
-    layer.set_interactive(true);
-    auto setup = ui::make_setup_screens();
-    expect(setup != nullptr, "setup uses the actual in-window installer interface");
-    expect(!with_escape(renderer, [&] { return setup->introduce(sandbox); }), "welcome back cancels installation");
-    expect(!with_escape(renderer, [&] { return setup->offer_retry("Synthetic invalid image"); }),
-        "invalid-image retry screen permits quitting");
-    expect(!with_escape(renderer, [&] { return setup->offer_retry("Not enough free space for the synthetic image"); }),
-        "insufficient-space retry screen permits quitting");
-    expect(!with_escape(renderer, [&] { return setup->choose_storage(sandbox / "synthetic.iso", {1024}, sandbox); }),
-        "storage selection cancels without choosing copy or in-place");
-    expect(
-        !with_escape(renderer, [&] { return setup->choose_storage(sandbox / "synthetic.iso", {1ULL << 60}, sandbox); }),
-        "storage selection handles insufficient capacity and cancels");
-    const auto previous_folder = settings::current().last_folder;
-    settings::current().last_folder = "/";
-    expect(!with_escape(renderer, [&] { return setup->choose_image(); }),
-        "image browser at filesystem root cancels without selecting a disc");
-    settings::current().last_folder = previous_folder;
-    std::atomic<int> stages{};
-    setup->run_task("Synthetic preparation", [&] {
-        setup->progress("Checking", 0, 0);
-        ++stages;
-        SDL_Delay(70);
-        setup->progress("Copying", 500'000, 2'000'000);
-        ++stages;
-        SDL_Delay(70);
-        setup->progress("Finishing", 1, 2);
-        ++stages;
-        SDL_Delay(70);
-    });
-    expect(stages == 3, "progress work completes all stages exactly once");
-    bool rethrown{};
-    try {
-        setup->run_task("Synthetic failing task", [] {
-            SDL_Delay(70);
-            throw install::InstallError("synthetic worker failure");
-        });
-    } catch (const install::InstallError &error) {
-        rethrown = std::string(error.what()) == "synthetic worker failure";
-    }
-    expect(rethrown, "worker exception reaches installer caller unchanged");
-    bool cancelled{};
-    with_escape(renderer, [&] {
-        try {
-            setup->run_task("Synthetic cancellable task", [&] {
-                // Two seconds maximum even if cancellation regresses.
-                for (int step = 0; step < 40; ++step) {
-                    setup->progress("Bounded synthetic work", step, 40);
-                    SDL_Delay(50);
-                }
-            });
-        } catch (const install::InstallCancelled &) {
-            cancelled = true;
-        }
-        return 0;
-    });
-    expect(cancelled, "back requests cancellation and progress throws InstallCancelled");
-    expect(with_escape(renderer, [&] { return ui::show_problem("Synthetic problem", "Public fixture", false); }) ==
-            ui::ProblemAnswer::Quit,
-        "plain problem back chooses quit");
-    expect(with_escape(renderer, [&] { return ui::show_problem("Synthetic problem", "Public fixture", true); }) ==
-            ui::ProblemAnswer::Quit,
-        "setup problem back chooses quit without requesting setup");
-    expect(with_escape(
-               renderer, [&] { return ui::ask_choice("Synthetic choice", "Public fixture", "First", "Second"); }) ==
-            ui::ChoiceAnswer::Closed,
-        "choice back reports closed instead of selecting an option");
-    int wrapper_calls{};
-    expect(ui::run_with_progress("Public work",
-               [&](const ui::ReportProgress &progress) {
-                   progress("Public stage", 1, 2);
-                   ++wrapper_calls;
-                   SDL_Delay(70);
-               }) &&
-            wrapper_calls == 1,
-        "public progress wrapper invokes worker exactly once");
-    bool wrapper_error{};
-    try {
-        ui::run_with_progress(
-            "Public failure", [](const ui::ReportProgress &) { throw install::InstallError("public worker error"); });
-    } catch (const install::InstallError &error) {
-        wrapper_error = std::string(error.what()) == "public worker error";
-    }
-    expect(wrapper_error, "public progress wrapper preserves failure and restores interaction mode");
-    renderer.pump_events();
-    layer.set_interactive(false);
-}
 
 void menu_touch_widget_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox) {
     expect(std::abs(ui::menu_touch_scale(3.f, 1.f, 1224.f) - 1.53f) < .001f,
@@ -4344,7 +4256,7 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
             "Performance Overlay cycles through all six modes, including both compact modes");
     }
     const auto active_compat = renderer.gpu_compat_status();
-    const auto compat_text_path = install::user_data_directory() / "gpu-compat-menu.txt";
+    const auto compat_text_path = install::game_directory() / "gpu-compat-menu.txt";
     {
         UiTextLog log(compat_text_path);
         if (settings::overridden_by("video.gpu_compat")) {
@@ -4754,7 +4666,7 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
     expect(adhoc::Client::tracing() != original_tracing, "network menu enables actual diagnostic tracing");
     change_video("Log Every Call and Packet", ImGuiKey_Space);
     expect(adhoc::Client::tracing() == original_tracing, "network menu restores diagnostic tracing");
-    const auto log_directory = install::user_data_directory() / "logs";
+    const auto log_directory = install::game_directory() / "logs";
     std::filesystem::remove_all(log_directory);
     {
         std::ofstream blocked(log_directory);
@@ -4998,13 +4910,13 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
         set_environment("PATH", "");
         change_video("Open the Data Folder", ImGuiKey_Space);
     }
-    expect(folder_error.str().find("[menu] cannot open " + install::path_to_utf8(install::user_data_directory()) +
+    expect(folder_error.str().find("[menu] cannot open " + install::path_to_utf8(install::game_directory()) +
                ":") != std::string::npos,
         "Game Data folder action reports its configured folder when the desktop launcher is unavailable");
     expect(
         ui::menu_over_game() && !ui::take_quit_request(), "failed folder action preserves the menu and game lifecycle");
 #endif
-    for (const char *action : {"Quit Game", "Set Up Game Data Again…"}) {
+    for (const char *action : {"Quit Game"}) {
         change_video(action, ImGuiKey_Space);
         frame();
         expect(ImGui::IsPopupOpen("##confirm", ImGuiPopupFlags_AnyPopupId),
@@ -5068,17 +4980,14 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
     ui::set_lock_on_marker(std::nullopt);
     auto &layer = ui::Layer::get();
     layer.set_interactive(true);
-    for (const bool setup : {false, true}) {
-        ui::open_menu_over_game();
-        frame();
-        frame();
-        expect(settings::current().menu_tab == "system", "reopened menu restores its previous System page");
-        change_video(setup ? "Set Up Game Data Again…" : "Quit Game", ImGuiKey_Space);
-        activate_confirmation(setup ? "Close and set up" : "Quit");
-        expect(!ui::menu_over_game() && ui::take_quit_request() && !ui::take_quit_request(),
-            "confirmed system action closes menu and publishes exactly one quit request");
-        if (setup) expect(install::setup_requested_on_exit(), "confirmed setup publishes the isolated restart request");
-    }
+    ui::open_menu_over_game();
+    frame();
+    frame();
+    expect(settings::current().menu_tab == "system", "reopened menu restores its previous System page");
+    change_video("Quit Game", ImGuiKey_Space);
+    activate_confirmation("Quit");
+    expect(!ui::menu_over_game() && ui::take_quit_request() && !ui::take_quit_request(),
+        "confirmed system action closes menu and publishes exactly one quit request");
     const auto menu_window_id = SDL_GetWindowID(renderer.window());
     std::jthread close_paused_menu([menu_window_id] {
         SDL_Delay(180);
@@ -5770,7 +5679,7 @@ int run_contracts(int scripts) {
     const auto sandbox = std::filesystem::temp_directory_path() /
         ("yakumo-renderer-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(sandbox);
-    install::set_data_directory_override(sandbox);
+    install::set_game_directory(sandbox);
     set_environment("MHP3RD_FIND_CAMERA", "1");
     set_environment("MHP3RD_ADHOC_OVERLAY", "0");
     set_environment("MHP3RD_POKE_FLOAT", "0x08000120:1.25,0x08000124:-2.5,broken");
@@ -5947,7 +5856,6 @@ int run_contracts(int scripts) {
     font_menu_contracts(renderer, sandbox);
     tab_drag_contracts(renderer, sandbox);
     menu_contracts(renderer, fixture.runtime);
-    setup_screen_contracts(renderer, sandbox);
     texture_pack_screen_contracts(renderer, sandbox);
     save_screen_contracts(renderer, sandbox);
     bindings_editor_contracts(renderer);

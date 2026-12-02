@@ -50,7 +50,7 @@ Writer &writer() {
 } // namespace
 
 std::filesystem::path folder() {
-    return install::user_data_directory() / "screenshots";
+    return install::game_directory() / "screenshots";
 }
 
 std::string file_name(std::chrono::system_clock::time_point when) {

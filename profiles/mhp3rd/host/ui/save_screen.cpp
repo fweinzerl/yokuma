@@ -101,7 +101,7 @@ std::string utf8(const fs::path &path) {
 // The default place for backups, beside the rest of Yakumo's data.
 fs::path backups_directory() {
     try {
-        return install::user_data_directory() / "save-backups";
+        return install::game_directory() / "save-backups";
     } catch (const std::exception &) {
         return sd::memory_stick().parent_path() / "save-backups";
     }

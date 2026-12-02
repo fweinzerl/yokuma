@@ -821,7 +821,7 @@ void load(State &s) {
     s.loaded = true;
     s.values = defaults();
     try {
-        s.data_dir = install::user_data_directory();
+        s.data_dir = install::game_directory();
         s.file = install::read_settings_file(s.data_dir);
     } catch (const std::exception &e) {
         std::cerr << "[settings] cannot read settings.ini: " << e.what() << "\n";

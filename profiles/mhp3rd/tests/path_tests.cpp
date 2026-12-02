@@ -135,19 +135,9 @@ void test_conversions(const fs::path &root) {
 void test_settings(const fs::path &data_dir, const fs::path &pack_folder, const fs::path &font) {
     namespace install = mhp3rd::install;
     namespace settings = mhp3rd::settings;
-    check(install::user_data_directory() == data_dir, "MHP3RD_DATA_DIR names the data directory");
+    check(install::game_directory() == data_dir, "the game directory is the one set at start");
 
-    // The disc image the installer records: a path outside the data directory.
-    const fs::path image = data_dir.parent_path() / kGames / "MHP3rd HD.iso";
-    install::UserSettings recorded;
-    recorded.disc_image = image;
-    install::save_settings(data_dir, recorded);
-    check(contains(read(data_dir / install::kSettingsFile), "disc_image=" + path_to_utf8(image)),
-        "settings.ini holds the disc image's path in UTF-8");
-    check(install::load_settings(data_dir).disc_image == image, "the disc image's path reads back");
-
-    // The player's settings, next to the installer's key.
-    write(data_dir / install::kExecutableFile, "ELF");
+    // The player's settings.
     install::SettingsEntries entries = install::read_settings_file(data_dir);
     entries["text.font"] = path_to_utf8(font);
     install::write_settings_file(data_dir, entries);
@@ -158,12 +148,8 @@ void test_settings(const fs::path &data_dir, const fs::path &pack_folder, const 
     check(contains(saved, "video.texture_pack_folder=" + path_to_utf8(pack_folder)),
         "a folder set in the menu is saved in UTF-8");
     check(contains(saved, "text.font=" + path_to_utf8(font)), "the font's path is saved as it was read");
-    check(contains(saved, "disc_image=" + path_to_utf8(image)), "saving keeps the installer's key");
     check(!fs::exists(data_dir / (std::string(install::kSettingsFile) + ".part")), "no partial settings file is left");
 
-    const auto installed = install::find_installation(data_dir);
-    check(installed && installed->disc_image == image && installed->executable == data_dir / "EBOOT.ELF",
-        "the installation is found in the data directory");
     const auto location =
         mhp3rd::gpu::texture_pack_location(data_dir / "textures", "NPJB40001", settings::current().texture_pack_folder);
     check(location.folder == pack_folder, "a pack used in place is found from its setting");
@@ -358,21 +344,8 @@ void test_disc_image_and_executable(const fs::path &root) {
     }
 }
 
-// The data folder chosen through MHP3RD_DATA_DIR, a portable data\ folder
-// beside the executable, and screenshots written into the data folder.
+// Screenshots are written into the game directory.
 void test_data_folders(const fs::path &root, const fs::path &data_dir) {
-    check(mhp3rd::install::data_directory().path == data_dir &&
-            mhp3rd::install::data_directory().source == mhp3rd::install::DataSource::Environment,
-        "MHP3RD_DATA_DIR names the data folder");
-    const fs::path program = root / kGames / "Yakumo";
-    fs::create_directories(program);
-    check(mhp3rd::install::portable_data_directory(program, false, false).empty(), "no portable folder by itself");
-    {
-        std::ofstream(program / mhp3rd::install::kPortableMarkerFile) << "\n";
-    }
-    const fs::path portable = mhp3rd::install::portable_data_directory(program, false, false);
-    check(portable == program / mhp3rd::install::kPortableDataFolder, "portable.txt keeps the data in data/ beside it");
-    check(mhp3rd::install::check_writable(portable).empty(), "and that folder can be written");
     check(mhp3rd::screenshot::folder() == data_dir / "screenshots", "screenshots go into the data folder");
     const std::vector<std::uint8_t> rgba(2u * 2u * 4u, 0x80u);
     std::string error;
@@ -388,7 +361,7 @@ int main() {
         const Scratch scratch;
         const fs::path data_dir = scratch.root / "Yakumo" / "MHP3rd";
         fs::create_directories(data_dir);
-        set_environment("MHP3RD_DATA_DIR", path_to_utf8(data_dir));
+        mhp3rd::install::set_game_directory(data_dir);
         // Variables that would override what the test writes to settings.ini.
 #if defined(_WIN32)
         _wputenv_s(L"MHP3RD_FONT", L"");
