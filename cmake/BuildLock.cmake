@@ -1,6 +1,6 @@
 # Serialize builds of one build directory: install cmake/ninja_locked.py.in as
 # CMAKE_MAKE_PROGRAM, so every `cmake --build` waits for a Ninja that is already
-# running here instead of racing it (see docs/BUILD_SYSTEM.md).
+# running here instead of racing it.
 #
 # The wrapper relies on flock(2), so it is used on macOS and Linux only. On
 # Windows, and with generators other than Ninja, this file changes nothing.
@@ -39,7 +39,6 @@ if(_psprecomp_ninja_version VERSION_EQUAL "1.13.2"
         "Ninja 1.13.2 does not recover from a damaged .ninja_deps (ninja-build/ninja#2703) "
         "and rebuilds everything on every build once it is damaged. "
         "Use Ninja 1.14 or later, or Ninja built from master. Until then, build only through "
-        "`cmake --build`, which repairs the log before each build; "
-        "docs/BUILD_SYSTEM.md explains the manual repair.")
+        "`cmake --build`, which repairs the log before each build (ninja -t recompact).")
     set(PSPRECOMP_NINJA_WARNED "${_psprecomp_ninja_version}" CACHE INTERNAL "")
 endif()
