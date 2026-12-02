@@ -8,14 +8,22 @@
 //   stray        code of the cut entered from outside other than through an entry: pc, ra
 //   escape       an open call left without returning (its thread unwound past it): pc
 //   audio_output channel, left, right, frames, offset (into audio.pcm, in samples), cut (made while the cut ran)
+//   access       code outside the cut touching the cut's data: pc (the function last dispatched), addr, write, value
+//                (the aligned word after the access), call (inside a call the cut made, so with the cut's own pointers)
 // Pointer bytes in mem are hex strings, null where the register does not point into guest memory.
+// The pages of the cut's data stay closed while the running thread is outside the cut. An access faults, the page opens
+// for that one instruction (the trap flag single-steps it) and closes again; the access is kept and written out at the
+// next dispatch. Accesses to the rest of those pages are let through unrecorded. x86-64 Linux only.
 #include "record/cut_recorder.hpp"
 
 #include "kernel/kernel.hpp"
 #include "psprecomp/common.hpp"
 
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -26,6 +34,9 @@
 #include <variant>
 #include <vector>
 
+#include <sys/mman.h>
+#include <ucontext.h>
+
 namespace mhp3rd::record {
 namespace {
 
@@ -33,6 +44,10 @@ namespace {
 constexpr std::uint32_t kSentinel = 0x08800100u;
 constexpr std::uint32_t kDepth = 64u;
 constexpr std::uint32_t kThreads = 48u;
+constexpr std::uint32_t kPage = 4096u;
+constexpr greg_t kTrapFlag = 0x100;
+// accesses kept between two dispatches; one guest function touching the data more often fails the recording
+constexpr std::size_t kAccesses = 1u << 18;
 
 // The few JSON shapes a cut description uses: objects, arrays, strings, integers.
 struct Json {
@@ -117,6 +132,12 @@ struct Frame {
     std::uint32_t pc, ra, sp;
 };
 
+struct Access {
+    std::uint32_t pc, addr, value;
+    std::int32_t thread;
+    bool write, call;
+};
+
 struct Recorder {
     psprecomp::Runtime *runtime{};
     std::vector<Range> code;
@@ -128,6 +149,23 @@ struct Recorder {
     std::unordered_map<std::int32_t, std::uint32_t> slots;
     std::ofstream events, pcm;
     std::uint64_t seq{}, samples{};
+
+    // the cut's data and the host pages around it
+    std::vector<Range> data;
+    std::uint8_t *host{};
+    std::uint32_t guest{}, span{};
+    bool open{true};
+    // the running thread, its last dispatched pc and whether it is inside a call the cut made
+    std::int32_t thread{};
+    std::uint32_t pc{};
+    bool call{};
+    // the access being single-stepped
+    std::uint8_t *page{};
+    std::uint32_t addr{};
+    bool write{}, stepping{};
+    std::array<Access, kAccesses> accesses;
+    std::size_t kept{};
+    bool overflow{};
 };
 
 Recorder &rec() {
@@ -184,7 +222,75 @@ void results(std::ostringstream &line, const psprecomp::AllegrexContext &ctx) {
     line << ", \"v\": [" << hex(ctx.gpr[2]) << ", " << hex(ctx.gpr[3]) << "], \"f0\": " << hex(ctx.fpr_bits(0));
 }
 
+void set_open(bool open) {
+    Recorder &r = rec();
+    if (r.span == 0u || r.open == open) return;
+    if (mprotect(r.host, r.span, open ? PROT_READ | PROT_WRITE : PROT_NONE) != 0)
+        throw psprecomp::Error("cut recorder: mprotect failed");
+    r.open = open;
+}
+
+void on_fault(int, siginfo_t *info, void *context) {
+    Recorder &r = rec();
+    auto *at = static_cast<std::uint8_t *>(info->si_addr);
+    if (r.stepping || at < r.host || at >= r.host + r.span) {
+        std::signal(SIGSEGV, SIG_DFL);
+        return;
+    }
+    auto &regs = static_cast<ucontext_t *>(context)->uc_mcontext.gregs;
+    r.page = r.host + (at - r.host) / kPage * kPage;
+    r.addr = r.guest + static_cast<std::uint32_t>(at - r.host);
+    r.write = (regs[REG_ERR] & 2) != 0;
+    r.stepping = true;
+    mprotect(r.page, kPage, PROT_READ | PROT_WRITE);
+    regs[REG_EFL] |= kTrapFlag;
+}
+
+void on_trap(int, siginfo_t *, void *context) {
+    Recorder &r = rec();
+    if (!r.stepping) {
+        std::signal(SIGTRAP, SIG_DFL);
+        std::raise(SIGTRAP);
+        return;
+    }
+    static_cast<ucontext_t *>(context)->uc_mcontext.gregs[REG_EFL] &= ~kTrapFlag;
+    if (in(r.data, r.addr)) {
+        if (r.kept == kAccesses) {
+            r.overflow = true;
+        } else {
+            std::uint32_t value;
+            std::memcpy(&value, r.host + ((r.addr & ~3u) - r.guest), 4);
+            r.accesses[r.kept++] = {r.pc, r.addr, value, r.thread, r.write, r.call};
+        }
+    }
+    mprotect(r.page, kPage, PROT_NONE);
+    r.stepping = false;
+}
+
+void flush() {
+    Recorder &r = rec();
+    if (r.overflow) throw psprecomp::Error("cut recorder: more than 262144 accesses to the cut's data in one dispatch");
+    for (std::size_t k = 0; k < r.kept; ++k) {
+        const Access &a = r.accesses[k];
+        auto line = begin("access", a.thread);
+        line << ", \"pc\": " << hex(a.pc) << ", \"addr\": " << hex(a.addr) << ", \"write\": "
+             << (a.write ? "true" : "false") << ", \"value\": " << hex(a.value) << ", \"call\": "
+             << (a.call ? "true" : "false");
+        end(line);
+    }
+    r.kept = 0u;
+}
+
+// Pages follow the running thread: open inside the cut, closed outside.
+void follow(std::int32_t thread) {
+    const std::vector<Frame> &stack = rec().stacks[thread];
+    rec().call = !stack.empty() && stack.back().kind == Kind::Call;
+    set_open(!stack.empty() && stack.back().kind == Kind::Entry);
+}
+
 void memory(std::ostringstream &line, std::uint32_t entry, const psprecomp::AllegrexContext &ctx) {
+    const bool was = rec().open;
+    set_open(true);
     line << ", \"mem\": {";
     bool first = true;
     for (const auto &[reg, size] : rec().entries.at(entry)) {
@@ -192,6 +298,7 @@ void memory(std::ostringstream &line, std::uint32_t entry, const psprecomp::Alle
         first = false;
     }
     line << "}";
+    set_open(was);
 }
 
 std::uint32_t sentinel_of(std::int32_t thread, std::size_t depth) {
@@ -213,7 +320,7 @@ bool inside(std::int32_t thread) {
     return !stack.empty() && stack.back().kind == Kind::Entry;
 }
 
-void on_dispatch(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx, std::uint32_t pc, std::int32_t thread) {
+void dispatch(psprecomp::AllegrexContext &ctx, std::uint32_t pc, std::int32_t thread) {
     if (pc >= kSentinel && pc < kSentinel + 4u * kThreads * kDepth) return;
     std::vector<Frame> &stack = rec().stacks[thread];
     // a thread back above an open call's stack pointer unwound past it without returning
@@ -256,7 +363,16 @@ void on_dispatch(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx, std::uin
     stack.back().kind = Kind::Tail;
 }
 
+void on_dispatch(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx, std::uint32_t pc, std::int32_t thread) {
+    flush();
+    rec().thread = thread;
+    rec().pc = pc;
+    dispatch(ctx, pc, thread);
+    follow(thread);
+}
+
 void sentinel(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    flush();
     const std::int32_t thread = psprecomp::runtime_thread_uid();
     std::vector<Frame> &stack = rec().stacks[thread];
     const std::uint32_t depth = (ctx.pc - kSentinel) / 4u % kDepth;
@@ -278,9 +394,11 @@ void sentinel(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
     end(line);
     ctx.gpr[31] = frame.ra;
     ctx.pc = frame.ra;
+    follow(thread);
 }
 
 bool pre_import(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    flush();
     const std::int32_t thread = psprecomp::runtime_thread_uid();
     if (!inside(thread)) return false;
     auto line = begin("import", thread);
@@ -291,6 +409,7 @@ bool pre_import(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
 }
 
 void post_import(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    flush();
     const std::int32_t thread = psprecomp::runtime_thread_uid();
     if (!inside(thread)) return;
     auto line = begin("import_return", thread);
@@ -326,6 +445,8 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
             list.push_back({4 + (reg[1] - '0'), static_cast<std::uint32_t>(std::get<long long>(size.value))});
         }
     }
+    for (const Json &range : cut.at("data").array())
+        r.data.push_back({address(range.array().at(0)), address(range.array().at(1))});
     for (const psprecomp::PspImport &import : imports)
         r.imports[import.stub_address] = runtime.nids().resolve(import.library, import.nid).value_or(
             import.library + "_" + psprecomp::hex32(import.nid));
@@ -339,6 +460,22 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
     psprecomp::set_runtime_pre_dispatch_hook(&on_dispatch);
     psprecomp::set_runtime_pre_import_hook(&pre_import);
     psprecomp::set_runtime_post_import_hook(&post_import);
+    if (!r.data.empty()) {
+        std::uint32_t lo = r.data.front().start, hi = r.data.front().end;
+        for (const Range &d : r.data) lo = std::min(lo, d.start), hi = std::max(hi, d.end);
+        r.guest = lo / kPage * kPage;
+        r.span = (hi + kPage - 1u) / kPage * kPage - r.guest;
+        r.host = runtime.memory().raw_pointer(r.guest, r.span);
+        if (r.host == nullptr || reinterpret_cast<std::uintptr_t>(r.host) % kPage != 0u)
+            throw psprecomp::Error("cut recorder: the cut's data does not map to whole host pages");
+        struct sigaction action{};
+        action.sa_sigaction = &on_fault;
+        action.sa_flags = SA_SIGINFO;
+        sigaction(SIGSEGV, &action, nullptr);
+        action.sa_sigaction = &on_trap;
+        sigaction(SIGTRAP, &action, nullptr);
+        set_open(false);
+    }
     std::cout << "[record] cut " << cut.at("name").str() << ": " << r.code.size() << " code ranges, "
               << r.entries.size() << " entries, into " << base << "\n";
 }
@@ -346,6 +483,9 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
 void finish_cut_recorder() {
     Recorder &r = rec();
     if (r.runtime == nullptr) return;
+    flush();
+    // guest memory is freed later, which writes into its pages
+    set_open(true);
     r.events.close();
     r.pcm.close();
     std::cout << "[record] " << r.seq << " events, " << r.samples << " audio samples\n";
@@ -354,6 +494,7 @@ void finish_cut_recorder() {
 void audio_output(std::uint32_t channel, std::uint32_t left, std::uint32_t right, std::span<const std::int16_t> pcm) {
     Recorder &r = rec();
     if (r.runtime == nullptr) return;
+    flush();
     const std::int32_t thread = psprecomp::runtime_thread_uid();
     auto line = begin("audio_output", thread);
     line << ", \"channel\": " << channel << ", \"left\": " << left << ", \"right\": " << right
