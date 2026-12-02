@@ -70,7 +70,7 @@ Third-party source, binary dependencies, shader code and notices stay beside the
 | [Simple Icons](https://github.com/simple-icons/simple-icons) | Website: GitHub and Discord navigation icons | CC0-1.0 | Unmodified SVGs from commit `98820a4dc8c363ca72fa2c0d294ea4a0a9bba75d` in `site/assets/` |
 | [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk) | mhp3rd releases: fallback font for Japanese text | SIL Open Font License 1.1 | Downloaded by the release build, shipped in `fonts/`; not in the repository |
 
-Released builds carry these notices in `profiles/mhp3rd/packaging/THIRD_PARTY_NOTICES.md`, together with the license texts; `RELEASING.md` describes how they are built.
+The notices are collected in `profiles/mhp3rd/THIRD_PARTY_NOTICES.md`.
 
 ## Contribution rule
 

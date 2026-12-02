@@ -256,11 +256,6 @@ set(MHP3RD_PROGRAM_SOURCES
     ${MHP3RD_RENDERER_SOURCES}
     $<TARGET_OBJECTS:mhp3rd_generated>)
 add_executable(Yakumo ${MHP3RD_PROGRAM_SOURCES})
-if(WIN32)
-    set(MHP3RD_WINDOWS_ICON "${MHP3RD_PROFILE_DIR}/packaging/windows/emblem.ico")
-    configure_file(packaging/windows/Yakumo.rc.in Yakumo.rc @ONLY)
-    target_sources(Yakumo PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Yakumo.rc")
-endif()
 if(MHP3RD_RENDERER)
     add_dependencies(Yakumo mhp3rd_shaders mhp3rd_version)
     # The sink opens its own SDL audio subsystem, so it only needs SDL to exist.
@@ -313,32 +308,15 @@ add_custom_command(
 target_sources(Yakumo PRIVATE "${MHP3RD_NIDS_INC}")
 target_include_directories(Yakumo PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated_nids")
 
-# A release build runs from wherever it is unpacked: it has no fallback to
-# this checkout's game directory, and on Linux it finds the libraries it ships
-# in lib/ next to the executable and nothing else.
-option(MHP3RD_RELEASE "Build for distribution: no checkout paths, libraries from lib/ next to the executable" OFF)
-if(MHP3RD_RELEASE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_target_properties(Yakumo PROPERTIES
-        BUILD_WITH_INSTALL_RPATH TRUE
-        INSTALL_RPATH "$ORIGIN/lib")
-    # The C++ runtime is linked in statically, so a build made against an old
-    # glibc runs wherever that glibc does, and its symbols stay private: the
-    # executable exports its own symbols to the overlay libraries, and a
-    # second, exported libstdc++ would clash with the system's one that the
-    # graphics driver loads.
-    set(MHP3RD_RELEASE_LINK_OPTIONS -static-libstdc++ "LINKER:--exclude-libs,libstdc++.a:libsupc++.a")
-    target_link_options(Yakumo PRIVATE ${MHP3RD_RELEASE_LINK_OPTIONS})
-endif()
 set_target_properties(Yakumo PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     JOB_POOL_COMPILE psprecomp_generated)
 
 # Developer tools (host/debug): the menu's Debug page, with cheats for testing,
-# and the command file that drives it from a script. Never in a release build:
-# MHP3RD_RELEASE compiles all of it out whatever this option says. A developer
-# build still shows it only when MHP3RD_DEBUG_MENU=1 is set at run time.
-option(MHP3RD_DEBUG_MENU "Compile the developer tools (Debug page) into non-release builds" ON)
-if(MHP3RD_DEBUG_MENU AND NOT MHP3RD_RELEASE)
+# and the command file that drives it from a script, shown only when
+# MHP3RD_DEBUG_MENU=1 is set at run time.
+option(MHP3RD_DEBUG_MENU "Compile the developer tools (Debug page)" ON)
+if(MHP3RD_DEBUG_MENU)
     target_sources(Yakumo PRIVATE
         host/debug/debug_console.cpp
         host/debug/debug_tools.cpp
@@ -845,9 +823,6 @@ function(mhp3rd_add_overlay meta_path)
     else()
         target_compile_options(${target} PRIVATE -O${PSPRECOMP_GENERATED_OPT_LEVEL} -g0)
     endif()
-    if(MHP3RD_RELEASE_LINK_OPTIONS)
-        target_link_options(${target} PRIVATE ${MHP3RD_RELEASE_LINK_OPTIONS})
-    endif()
     set_target_properties(${target} PROPERTIES
         JOB_POOL_COMPILE psprecomp_generated
         CXX_VISIBILITY_PRESET hidden
@@ -992,7 +967,7 @@ if(MHP3RD_RENDERER_TESTS)
     add_executable(mhp3rd_renderer_ui_tests tests/renderer_ui_tests.cpp
         ${MHP3RD_HOST_SOURCES} ${MHP3RD_RENDERER_SOURCES}
         $<TARGET_OBJECTS:mhp3rd_generated>)
-    if(MHP3RD_DEBUG_MENU AND NOT MHP3RD_RELEASE)
+    if(MHP3RD_DEBUG_MENU)
         target_sources(mhp3rd_renderer_ui_tests PRIVATE
             host/debug/debug_console.cpp host/debug/debug_tools.cpp
             host/debug/encounter.cpp host/debug/game_state.cpp host/debug/quest_start.cpp host/ui/debug_screen.cpp)

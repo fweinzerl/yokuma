@@ -1,6 +1,5 @@
 #include "fonts/game_font.hpp"
 
-#include "app_paths.hpp"
 
 #include "install/user_data.hpp"
 #include "platform/utf8_path.hpp"
@@ -352,11 +351,6 @@ void load(State &s) {
         for (const char *candidate : kFontCandidates) {
             s.fallback = load_face(candidate, 0, error);
             if (s.fallback) break;
-        }
-        // A release's own font in fonts/ next to the executable comes last.
-        for (const std::filesystem::path &bundled : bundled_fonts()) {
-            if (s.fallback) break;
-            s.fallback = load_face(install::path_to_utf8(bundled), 0, error);
         }
     }
     const std::string &value = settings::current().font;

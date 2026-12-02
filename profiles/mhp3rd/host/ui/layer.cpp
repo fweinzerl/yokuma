@@ -1,6 +1,5 @@
 #include "ui/layer.hpp"
 
-#include "app_paths.hpp"
 
 #include "ui/controllers_screen.hpp"
 #include "ui/input_script.hpp"
@@ -96,7 +95,6 @@ void load_fonts() {
         return;
     }
     std::vector<std::string> japanese(std::begin(kJapaneseFonts), std::end(kJapaneseFonts));
-    for (const std::filesystem::path &bundled : bundled_fonts()) japanese.push_back(install::path_to_utf8(bundled));
     for (const std::string &candidate : japanese) {
         if (!exists(candidate.c_str())) continue;
         ImFontConfig merge;

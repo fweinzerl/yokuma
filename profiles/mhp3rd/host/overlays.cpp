@@ -141,9 +141,7 @@ std::map<std::uint32_t, std::uint64_t> &unmatched_slots() {
 
 std::filesystem::path overlay_directory() {
     if (std::filesystem::path dir = environment_path("MHP3RD_OVERLAY_DIR"); !dir.empty()) return dir;
-    const std::filesystem::path directory = bundled_overlay_directory();
-    if (directory.empty()) return "overlays";
-    return directory;
+    return executable_path().parent_path() / "overlays";
 }
 
 bool is_overlay_library(const std::filesystem::path &path) {
