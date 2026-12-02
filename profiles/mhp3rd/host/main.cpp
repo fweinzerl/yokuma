@@ -8,6 +8,7 @@
 #include "adhoc/server.hpp"
 #include "adhoc/session.hpp"
 
+#include "record/cut_recorder.hpp"
 #include "install/game_identity.hpp"
 #include "install/user_data.hpp"
 #include "hle/hle_common.hpp"
@@ -249,6 +250,7 @@ int main(int argc, char **argv) {
         }
 
         runtime.run(elf.runtime_entry(mhp3rd::kLoadBase), configured_max_dispatches());
+        mhp3rd::record::finish_cut_recorder();
         // The network threads stop here, while everything they use still exists.
         mhp3rd::adhoc_shutdown();
         const std::string &reason = runtime.stop_reason();

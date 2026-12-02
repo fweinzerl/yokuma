@@ -1,4 +1,5 @@
 #include "mhp3rd_profile.hpp"
+#include "record/cut_recorder.hpp"
 
 #include "hle/hle_common.hpp"
 #include "kernel/kernel.hpp"
@@ -95,6 +96,7 @@ void install_profile(Runtime &runtime, const psprecomp::Elf32Image &elf, const P
         register_logging_stub(runtime, import);
         ++stubbed;
     }
+    record::install_cut_recorder(runtime, imports);
     std::cout << "HLE imports: " << imports.size() << " total, " << hle.count() << " implemented, " << stubbed
               << " logging stubs" << (strict ? " (strict mode)" : "") << "\n";
 

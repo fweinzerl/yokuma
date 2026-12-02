@@ -3,6 +3,7 @@
 // list completion callbacks, blocking audio output); the drawing and the
 // mixing themselves live under gpu/ and audio/.
 #include "hle_common.hpp"
+#include "record/cut_recorder.hpp"
 #include "kernel/fast_forward.hpp"
 #include "kernel/fast_loading.hpp"
 #include "kernel/load_trace.hpp"
@@ -835,6 +836,7 @@ void audio_output(Runtime &rt, AllegrexContext &ctx) {
     if (buffer != 0u && frames != 0u) {
         static std::vector<std::int16_t> staging;
         if (audio::stage_guest_pcm(rt.memory(), buffer, frames, mono, staging)) {
+            record::audio_output(channel, left, right, staging);
             // How loud the buffer is after the channel's volume, worked out
             // as the sink mixes it (0x8000 is full volume): 0 means the sink
             // would add nothing but zeros.

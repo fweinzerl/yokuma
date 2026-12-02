@@ -228,6 +228,7 @@ set(MHP3RD_HOST_SOURCES
     host/game/monster_state.cpp
     host/game/damage_numbers.cpp
     host/game/damage_hook.cpp
+    host/record/cut_recorder.cpp
     host/game/audio_settings.cpp
     host/game/guest_ram.cpp
     host/game/game_data.cpp

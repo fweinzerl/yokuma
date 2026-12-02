@@ -1,0 +1,367 @@
+// Events, all with "seq" (order across threads), "us" (emulated time) and "thread":
+//   enter        a call from outside into one of the cut's entries: pc, ra, args a0-a3 t0-t3, f12-f15, mem
+//   return       that entry returning: pc, v0 v1 f0, mem (the entry's pointer arguments again)
+//   call         the cut calling code outside it: pc (target), ra, args, f12-f15
+//   call_return  that call returning: pc, v0 v1 f0
+//   tail         the cut jumping to code outside it without a call; that code returns for the entry
+//   import       the cut calling firmware: stub, name, args; import_return: v0 v1 as the firmware left them
+//   stray        code of the cut entered from outside other than through an entry: pc, ra
+//   escape       an open call left without returning (its thread unwound past it): pc
+//   audio_output channel, left, right, frames, offset (into audio.pcm, in samples), cut (made while the cut ran)
+// Pointer bytes in mem are hex strings, null where the register does not point into guest memory.
+#include "record/cut_recorder.hpp"
+
+#include "kernel/kernel.hpp"
+#include "psprecomp/common.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+namespace mhp3rd::record {
+namespace {
+
+// One return address per thread and depth of open calls, all below the EBOOT's code: a return to one tells whose it is.
+constexpr std::uint32_t kSentinel = 0x08800100u;
+constexpr std::uint32_t kDepth = 64u;
+constexpr std::uint32_t kThreads = 48u;
+
+// The few JSON shapes a cut description uses: objects, arrays, strings, integers.
+struct Json {
+    std::variant<std::string, long long, std::vector<Json>, std::map<std::string, Json>> value;
+    const std::string &str() const { return std::get<std::string>(value); }
+    const std::vector<Json> &array() const { return std::get<std::vector<Json>>(value); }
+    const std::map<std::string, Json> &object() const { return std::get<std::map<std::string, Json>>(value); }
+    const Json &at(const std::string &key) const {
+        const auto found = object().find(key);
+        if (found == object().end()) throw psprecomp::Error("cut recorder: cut description lacks \"" + key + "\"");
+        return found->second;
+    }
+};
+
+Json parse(const std::string &text, std::size_t &i) {
+    const auto skip = [&] {
+        while (i < text.size() && std::strchr(" \t\r\n", text[i]) != nullptr) ++i;
+    };
+    const auto expect = [&](char c) {
+        skip();
+        if (i >= text.size() || text[i] != c)
+            throw psprecomp::Error(std::string("cut recorder: expected '") + c + "' at byte " + std::to_string(i));
+        ++i;
+    };
+    skip();
+    if (i >= text.size()) throw psprecomp::Error("cut recorder: cut description ends early");
+    if (text[i] == '"') {
+        const std::size_t end = text.find('"', i + 1);
+        if (end == std::string::npos) throw psprecomp::Error("cut recorder: unterminated string");
+        std::string s = text.substr(i + 1, end - i - 1);
+        i = end + 1;
+        return {s};
+    }
+    if (text[i] == '[') {
+        ++i;
+        std::vector<Json> items;
+        skip();
+        if (text[i] == ']') return ++i, Json{items};
+        for (;;) {
+            items.push_back(parse(text, i));
+            skip();
+            if (text[i] == ']') return ++i, Json{items};
+            expect(',');
+        }
+    }
+    if (text[i] == '{') {
+        ++i;
+        std::map<std::string, Json> items;
+        skip();
+        if (text[i] == '}') return ++i, Json{items};
+        for (;;) {
+            const std::string key = parse(text, i).str();
+            expect(':');
+            items.emplace(key, parse(text, i));
+            skip();
+            if (text[i] == '}') return ++i, Json{items};
+            expect(',');
+        }
+    }
+    std::size_t used = 0u;
+    const long long n = std::stoll(text.substr(i), &used);
+    i += used;
+    return {n};
+}
+
+std::uint32_t address(const Json &j) {
+    const std::string &s = j.str();
+    std::size_t used = 0u;
+    const unsigned long value = std::stoul(s, &used, 16);
+    if (used != s.size() || s.size() != 8u) throw psprecomp::Error("cut recorder: not an address: " + s);
+    return static_cast<std::uint32_t>(value);
+}
+
+struct Range {
+    std::uint32_t start, end;
+};
+
+enum class Kind { Entry, Tail, Call };
+
+struct Frame {
+    Kind kind;
+    std::uint32_t pc, ra, sp;
+};
+
+struct Recorder {
+    psprecomp::Runtime *runtime{};
+    std::vector<Range> code;
+    // per entry, argument register to bytes to record
+    std::unordered_map<std::uint32_t, std::vector<std::pair<int, std::uint32_t>>> entries;
+    // import stub to firmware function name
+    std::unordered_map<std::uint32_t, std::string> imports;
+    std::unordered_map<std::int32_t, std::vector<Frame>> stacks;
+    std::unordered_map<std::int32_t, std::uint32_t> slots;
+    std::ofstream events, pcm;
+    std::uint64_t seq{}, samples{};
+};
+
+Recorder &rec() {
+    static Recorder r;
+    return r;
+}
+
+bool in(const std::vector<Range> &ranges, std::uint32_t pc) {
+    for (const Range &r : ranges)
+        if (pc >= r.start && pc < r.end) return true;
+    return false;
+}
+
+std::string hex(std::uint32_t v) {
+    char text[16];
+    std::snprintf(text, sizeof text, "\"%08x\"", v);
+    return text;
+}
+
+std::string bytes(std::uint32_t at, std::uint32_t size) {
+    const psprecomp::GuestMemory &memory = rec().runtime->memory();
+    if (!memory.contains(at, size)) return "null";
+    const std::uint8_t *p = memory.raw_pointer(at, size);
+    std::string out = "\"";
+    char two[3];
+    for (std::uint32_t k = 0; k < size; ++k) {
+        std::snprintf(two, sizeof two, "%02x", p[k]);
+        out += two;
+    }
+    return out + "\"";
+}
+
+std::ostringstream begin(const char *kind, std::int32_t thread) {
+    std::ostringstream line;
+    line << "{\"seq\": " << rec().seq++ << ", \"us\": " << kernel().now_us() << ", \"thread\": " << thread
+         << ", \"kind\": \"" << kind << "\"";
+    return line;
+}
+
+void end(std::ostringstream &line) {
+    line << "}\n";
+    rec().events << line.str();
+}
+
+void args(std::ostringstream &line, const psprecomp::AllegrexContext &ctx) {
+    line << ", \"args\": [";
+    for (int r = 4; r < 12; ++r) line << (r > 4 ? ", " : "") << hex(ctx.gpr[r]);
+    line << "], \"f12\": [";
+    for (std::uint32_t f = 12; f < 16; ++f) line << (f > 12 ? ", " : "") << hex(ctx.fpr_bits(f));
+    line << "]";
+}
+
+void results(std::ostringstream &line, const psprecomp::AllegrexContext &ctx) {
+    line << ", \"v\": [" << hex(ctx.gpr[2]) << ", " << hex(ctx.gpr[3]) << "], \"f0\": " << hex(ctx.fpr_bits(0));
+}
+
+void memory(std::ostringstream &line, std::uint32_t entry, const psprecomp::AllegrexContext &ctx) {
+    line << ", \"mem\": {";
+    bool first = true;
+    for (const auto &[reg, size] : rec().entries.at(entry)) {
+        line << (first ? "" : ", ") << "\"a" << reg - 4 << "\": " << bytes(ctx.gpr[reg], size);
+        first = false;
+    }
+    line << "}";
+}
+
+std::uint32_t sentinel_of(std::int32_t thread, std::size_t depth) {
+    const auto slot = rec().slots.try_emplace(thread, static_cast<std::uint32_t>(rec().slots.size())).first->second;
+    if (slot >= kThreads) throw psprecomp::Error("cut recorder: more than 48 threads in the cut");
+    if (depth >= kDepth) throw psprecomp::Error("cut recorder: more than 64 nested calls across the cut");
+    return kSentinel + 4u * (slot * kDepth + static_cast<std::uint32_t>(depth));
+}
+
+void push(std::int32_t thread, psprecomp::AllegrexContext &ctx, Kind kind, std::uint32_t pc) {
+    std::vector<Frame> &stack = rec().stacks[thread];
+    const std::uint32_t mark = sentinel_of(thread, stack.size());
+    stack.push_back({kind, pc, ctx.gpr[31], ctx.gpr[29]});
+    ctx.gpr[31] = mark;
+}
+
+bool inside(std::int32_t thread) {
+    const std::vector<Frame> &stack = rec().stacks[thread];
+    return !stack.empty() && stack.back().kind == Kind::Entry;
+}
+
+void on_dispatch(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx, std::uint32_t pc, std::int32_t thread) {
+    if (pc >= kSentinel && pc < kSentinel + 4u * kThreads * kDepth) return;
+    std::vector<Frame> &stack = rec().stacks[thread];
+    // a thread back above an open call's stack pointer unwound past it without returning
+    while (!stack.empty() && ctx.gpr[29] > stack.back().sp) {
+        auto line = begin("escape", thread);
+        line << ", \"pc\": " << hex(stack.back().pc);
+        end(line);
+        stack.pop_back();
+    }
+    const bool cut = in(rec().code, pc);
+    if (!inside(thread)) {
+        if (!cut) return;
+        if (!rec().entries.contains(pc)) {
+            auto line = begin("stray", thread);
+            line << ", \"pc\": " << hex(pc) << ", \"ra\": " << hex(ctx.gpr[31]);
+            end(line);
+            return;
+        }
+        auto line = begin("enter", thread);
+        line << ", \"pc\": " << hex(pc) << ", \"ra\": " << hex(ctx.gpr[31]);
+        args(line, ctx);
+        memory(line, pc, ctx);
+        end(line);
+        push(thread, ctx, Kind::Entry, pc);
+        return;
+    }
+    if (cut || rec().imports.contains(pc)) return;
+    if (in(rec().code, ctx.gpr[31])) {
+        auto line = begin("call", thread);
+        line << ", \"pc\": " << hex(pc) << ", \"ra\": " << hex(ctx.gpr[31]);
+        args(line, ctx);
+        end(line);
+        push(thread, ctx, Kind::Call, pc);
+        return;
+    }
+    auto line = begin("tail", thread);
+    line << ", \"pc\": " << hex(pc);
+    args(line, ctx);
+    end(line);
+    stack.back().kind = Kind::Tail;
+}
+
+void sentinel(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    const std::int32_t thread = psprecomp::runtime_thread_uid();
+    std::vector<Frame> &stack = rec().stacks[thread];
+    const std::uint32_t depth = (ctx.pc - kSentinel) / 4u % kDepth;
+    if (sentinel_of(thread, depth) != ctx.pc || stack.size() <= depth)
+        throw psprecomp::Error("cut recorder: return to another thread's or a closed call's sentinel " +
+            psprecomp::hex32(ctx.pc));
+    while (stack.size() > depth + 1u) {
+        auto line = begin("escape", thread);
+        line << ", \"pc\": " << hex(stack.back().pc);
+        end(line);
+        stack.pop_back();
+    }
+    const Frame frame = stack.back();
+    stack.pop_back();
+    auto line = begin(frame.kind == Kind::Call ? "call_return" : "return", thread);
+    line << ", \"pc\": " << hex(frame.pc);
+    results(line, ctx);
+    if (frame.kind != Kind::Call) memory(line, frame.pc, ctx);
+    end(line);
+    ctx.gpr[31] = frame.ra;
+    ctx.pc = frame.ra;
+}
+
+bool pre_import(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    const std::int32_t thread = psprecomp::runtime_thread_uid();
+    if (!inside(thread)) return false;
+    auto line = begin("import", thread);
+    line << ", \"stub\": " << hex(ctx.pc) << ", \"name\": \"" << rec().imports.at(ctx.pc) << "\"";
+    args(line, ctx);
+    end(line);
+    return false;
+}
+
+void post_import(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    const std::int32_t thread = psprecomp::runtime_thread_uid();
+    if (!inside(thread)) return;
+    auto line = begin("import_return", thread);
+    results(line, ctx);
+    end(line);
+}
+
+} // namespace
+
+void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<psprecomp::PspImport> &imports) {
+    const char *cut_path = std::getenv("MHP3RD_RECORD_CUT");
+    if (cut_path == nullptr) return;
+    const char *dir = std::getenv("MHP3RD_RECORD_DIR");
+    if (dir == nullptr) throw psprecomp::Error("cut recorder: MHP3RD_RECORD_CUT needs MHP3RD_RECORD_DIR");
+    if (std::getenv("PSPRECOMP_NO_CHAIN") == nullptr)
+        throw psprecomp::Error("cut recorder: needs PSPRECOMP_NO_CHAIN=1, or calls bypass dispatch");
+    std::ifstream in(cut_path);
+    if (!in) throw psprecomp::Error(std::string("cut recorder: cannot read ") + cut_path);
+    std::stringstream text;
+    text << in.rdbuf();
+    std::size_t i = 0u;
+    const Json cut = parse(text.str(), i);
+
+    Recorder &r = rec();
+    r.runtime = &runtime;
+    for (const Json &range : cut.at("code").array())
+        r.code.push_back({address(range.array().at(0)), address(range.array().at(1))});
+    for (const auto &[entry, pointers] : cut.at("entries").object()) {
+        auto &list = r.entries[address(Json{entry})];
+        for (const auto &[reg, size] : pointers.object()) {
+            if (reg.size() != 2u || reg[0] != 'a' || reg[1] < '0' || reg[1] > '3')
+                throw psprecomp::Error("cut recorder: pointer argument must be a0-a3, not " + reg);
+            list.push_back({4 + (reg[1] - '0'), static_cast<std::uint32_t>(std::get<long long>(size.value))});
+        }
+    }
+    for (const psprecomp::PspImport &import : imports)
+        r.imports[import.stub_address] = runtime.nids().resolve(import.library, import.nid).value_or(
+            import.library + "_" + psprecomp::hex32(import.nid));
+    const std::string base = dir;
+    r.events.open(base + "/events.jsonl");
+    r.pcm.open(base + "/audio.pcm", std::ios::binary);
+    if (!r.events || !r.pcm) throw psprecomp::Error("cut recorder: cannot write into " + base);
+
+    for (std::uint32_t d = 0; d < kThreads * kDepth; ++d)
+        runtime.register_function(kSentinel + 4u * d, &sentinel, "cut_recorder_return");
+    psprecomp::set_runtime_pre_dispatch_hook(&on_dispatch);
+    psprecomp::set_runtime_pre_import_hook(&pre_import);
+    psprecomp::set_runtime_post_import_hook(&post_import);
+    std::cout << "[record] cut " << cut.at("name").str() << ": " << r.code.size() << " code ranges, "
+              << r.entries.size() << " entries, into " << base << "\n";
+}
+
+void finish_cut_recorder() {
+    Recorder &r = rec();
+    if (r.runtime == nullptr) return;
+    r.events.close();
+    r.pcm.close();
+    std::cout << "[record] " << r.seq << " events, " << r.samples << " audio samples\n";
+}
+
+void audio_output(std::uint32_t channel, std::uint32_t left, std::uint32_t right, std::span<const std::int16_t> pcm) {
+    Recorder &r = rec();
+    if (r.runtime == nullptr) return;
+    const std::int32_t thread = psprecomp::runtime_thread_uid();
+    auto line = begin("audio_output", thread);
+    line << ", \"channel\": " << channel << ", \"left\": " << left << ", \"right\": " << right
+         << ", \"frames\": " << pcm.size() / 2u << ", \"offset\": " << r.samples
+         << ", \"cut\": " << (r.stacks[thread].empty() ? "false" : "true");
+    end(line);
+    r.pcm.write(reinterpret_cast<const char *>(pcm.data()), static_cast<std::streamsize>(pcm.size_bytes()));
+    r.samples += pcm.size();
+}
+
+} // namespace mhp3rd::record
