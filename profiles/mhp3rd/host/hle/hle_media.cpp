@@ -388,7 +388,7 @@ bool run_photo_mode(Runtime &rt, gpu::VulkanRenderer &renderer, std::uint32_t ad
         // sorted from the rest when the game drew it.
         if (renderer.take_hide_hud_toggle()) gpu::hud::toggle();
         if (ui::menu_requested() && !run_paused_menu(rt, renderer)) {
-            rt.stop("quit from the menu");
+            rt.stop(kStopQuitFromMenu);
             break;
         }
         if (step.repeat.update(renderer.frame_step_held(), perf::Clock::now()) && camera::free_camera_status().paused) {
@@ -546,9 +546,9 @@ void present_frame(Runtime &rt) {
     feed_mouse(renderer);
     camera::game_camera_anticipate_aim(rt);
     if (!window_open) {
-        rt.stop("window closed");
+        rt.stop(kStopWindowClosed);
     } else if (ui::take_quit_request()) {
-        rt.stop("quit from the menu");
+        rt.stop(kStopQuitFromMenu);
     } else if (!ui::menu_over_game() && ui::backup_reminder_due()) {
         // Before the game gets going: the reminder to back up the saves, with
         // the game paused as for the menu.
@@ -558,7 +558,7 @@ void present_frame(Runtime &rt) {
         audio::AudioSink::instance().set_paused(false);
         kernel().resync_real_time();
         perf::restart_measurement();
-        if (!keep_playing) rt.stop("window closed");
+        if (!keep_playing) rt.stop(kStopWindowClosed);
     } else if (!ui::menu_over_game() && ui::menu_requested()) {
         if (ui::menu_pauses()) {
             // The menu pauses the game: guest code and emulated time stand
@@ -571,7 +571,7 @@ void present_frame(Runtime &rt) {
             // and keep the pause out of the frame statistics.
             kernel().resync_real_time();
             perf::restart_measurement();
-            if (!keep_playing) rt.stop("quit from the menu");
+            if (!keep_playing) rt.stop(kStopQuitFromMenu);
         } else {
             // The game keeps running, sound and pacing included; the menu is
             // drawn over each frame and takes all input until it closes.

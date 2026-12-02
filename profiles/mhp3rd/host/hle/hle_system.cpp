@@ -72,7 +72,7 @@ void register_process(HleRegistrar &hle) {
     hle.add("LoadExecForUser", "sceKernelRegisterExitCallback", success);
     hle.add("LoadExecForUser", "sceKernelExitGame", [](Runtime &rt, AllegrexContext &ctx) {
         (void)ctx;
-        rt.stop("guest called sceKernelExitGame");
+        rt.stop(kStopGameExited);
     });
     hle.add("StdioForUser", "sceKernelStdin", [](Runtime &, AllegrexContext &ctx) { kernel().finish(ctx, 0u); });
     hle.add("StdioForUser", "sceKernelStdout", [](Runtime &, AllegrexContext &ctx) { kernel().finish(ctx, 1u); });

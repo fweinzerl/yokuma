@@ -9,9 +9,8 @@
 #include "adhoc/session.hpp"
 
 #include "install/game_identity.hpp"
-#include "install/game_identity.hpp"
 #include "install/user_data.hpp"
-#include "install/user_data.hpp"
+#include "hle/hle_common.hpp"
 #include "kernel/kernel.hpp"
 #include "camera/game_aspect.hpp"
 #include "camera/game_camera.hpp"
@@ -250,13 +249,17 @@ int main(int argc, char **argv) {
         }
 
         runtime.run(elf.runtime_entry(mhp3rd::kLoadBase), configured_max_dispatches());
-        std::cout << "Runtime stopped: " << runtime.stop_reason() << "\n";
-        // Quit from the menu, a closed window or the game ending: the network
-        // threads stop here, while everything they use still exists.
+        // The network threads stop here, while everything they use still exists.
         mhp3rd::adhoc_shutdown();
-        std::cout << mhp3rd::kernel().describe_threads() << "\n";
+        const std::string &reason = runtime.stop_reason();
+        if (reason == mhp3rd::kStopQuitFromMenu || reason == mhp3rd::kStopWindowClosed ||
+            reason == mhp3rd::kStopGameExited) {
+            std::cout << "Stopped: " << reason << "\n";
+            return 0;
+        }
+        std::cerr << "ERROR: runtime: " << reason << "\n" << mhp3rd::kernel().describe_threads() << "\n";
         runtime.report_hle_histogram();
-        return runtime.stop_reason().empty() ? 0 : 4;
+        return 4;
     } catch (const std::exception &e) {
         mhp3rd::adhoc_shutdown();
         std::cerr << "ERROR: yokuma: " << e.what() << "\n";

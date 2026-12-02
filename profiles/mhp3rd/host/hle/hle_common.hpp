@@ -15,6 +15,11 @@
 
 namespace mhp3rd {
 
+// Runtime stop reasons of an ordinary end of play; every other stop is an error.
+inline constexpr const char *kStopQuitFromMenu = "quit from the menu";
+inline constexpr const char *kStopWindowClosed = "window closed";
+inline constexpr const char *kStopGameExited = "guest called sceKernelExitGame";
+
 using HleFunction = std::function<void(Runtime &, AllegrexContext &)>;
 
 // PSP EABI argument registers: a0-a3 then t0-t3.
