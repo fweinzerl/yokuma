@@ -1159,9 +1159,8 @@ std::string &saved_log_path() {
 std::string group_name(const std::string &group) {
     if (group.size() == 8u && group.compare(0, 5, "MHP3Q") == 0 &&
         std::all_of(group.begin() + 5, group.end(), [](char c) { return c >= '0' && c <= '9'; })) {
-        char text[16];
-        std::snprintf(text, sizeof(text), "Hall %02d", std::atoi(group.c_str() + 5) + 1);
-        return text;
+        const int hall = std::atoi(group.c_str() + 5) + 1;
+        return (hall < 10 ? "Hall 0" : "Hall ") + std::to_string(hall);
     }
     return group;
 }
