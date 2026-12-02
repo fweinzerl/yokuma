@@ -11,13 +11,11 @@
 #include "game/audio_settings.hpp"
 #include "game/weapon_state.hpp"
 #include "game/control_context.hpp"
-#include "game/layered_armor.hpp"
 #include "game/damage_hook.hpp"
 #include "game/damage_numbers.hpp"
 #include "ui/combat_overlay.hpp"
 #include "ui/combat_overlay_layout.hpp"
 #include "combat_fixture.hpp"
-#include "ui/layered_armor_screen.hpp"
 #include "ui/font_menu.hpp"
 #include "fonts/game_font.hpp"
 #include "mods/mhp3rd_mods.hpp"
@@ -5260,241 +5258,6 @@ void menu_touch_widget_contracts(gpu::VulkanRenderer &renderer, const std::files
     io.ConfigFlags = flags;
 }
 
-void menu_navigation_improvements_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox) {
-    auto &layer = ui::Layer::get();
-    auto &io = ImGui::GetIO();
-    const auto flags = io.ConfigFlags;
-    io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
-    int old_width{}, old_height{};
-    SDL_GetWindowSize(renderer.window(), &old_width, &old_height);
-    SDL_SetWindowSize(renderer.window(), 1280, 720);
-    renderer.pump_events();
-    IsolatedTouchPointer isolate;
-    ScriptedUiMouse mouse(renderer.window());
-    ui::open_menu_over_game();
-    auto frame = [&] {
-        mouse.prepare_frame();
-        ui::draw_over_game();
-        renderer.present_ui(true);
-    };
-    auto press_key = [&](ImGuiKey key) {
-        io.AddKeyEvent(key, true);
-        frame();
-        io.AddKeyEvent(key, false);
-        frame();
-        frame();
-    };
-    auto content = [&]() -> ImGuiWindow * {
-        for (auto *w : GImGui->Windows)
-            if (std::string_view(w->Name).find("##menu/content") != std::string_view::npos) return w;
-        return nullptr;
-    };
-    auto focus = [&](const char *label) {
-        auto *w = content();
-        if (!w) return false;
-        ImGui::FocusWindow(w);
-        ImGui::SetFocusID(w->GetID(label), w);
-        frame();
-        return GImGui->NavId == w->GetID(label) && GImGui->NavIdIsAlive;
-    };
-    auto select_page = [&](const char *label) {
-        for (int i = 0; i < 8; ++i) {
-            if (focus(label)) return true;
-            press_key(ImGuiKey_W);
-        }
-        return false;
-    };
-    frame();
-    frame();
-    expect(select_page("Resolution"), "navigation fixture finds the Video page by its real setting");
-    auto *w = content();
-    const float requested = w ? std::min(100.f, w->ScrollMax.y * .4f) : 0.f;
-    if (w) ImGui::SetScrollY(w, requested);
-    frame();
-    frame();
-    const float remembered = w ? w->Scroll.y : 0.f;
-    press_key(ImGuiKey_W);
-    press_key(ImGuiKey_Q);
-    frame();
-    frame();
-    expect(w && remembered > 0.f && std::abs(w->Scroll.y - remembered) < 1.f,
-        "returning to a tab restores that tab's own scroll instead of jumping to the top");
-    expect(select_page("Master Volume"), "navigation fixture finds the Audio page");
-    const auto volume = settings::current().volume;
-    press_key(ImGuiKey_F1);
-    expect(!ui::context_help_open() && settings::current().volume == volume,
-        "ordinary Audio rows do not open a duplicate help dialog");
-    expect(select_page("Free Camera"), "navigation fixture finds the sole contextual guide");
-    const auto free_camera = settings::current().free_camera;
-    press_key(ImGuiKey_F1);
-    expect(ui::context_help_open() && settings::current().free_camera == free_camera,
-        "Free Camera opens its extended guide without toggling the setting");
-    const auto guide_path = sandbox / "free-camera-guide.txt";
-    {
-        UiTextLog log(guide_path);
-        frame();
-    }
-    std::ifstream guide_file(guide_path);
-    const std::string guide{std::istreambuf_iterator<char>(guide_file), std::istreambuf_iterator<char>()};
-    for (const auto *label : {"On and Off", "Fly", "Look", "Faster, Slower", "Change Speed", "Photo Mode",
-             "Step One Frame", "Back to the Game's Camera", "Screenshot"})
-        expect(
-            guide.find(label) != std::string::npos, "Free Camera guide contains every former inline control section");
-    renderer.capture_window(sandbox / "free-camera-help.bmp");
-    frame();
-    frame();
-    const auto active_tab = [&] {
-        for (auto *window : GImGui->Windows)
-            if (std::string_view(window->Name).find("##menu/tab_strip") != std::string_view::npos)
-                return window->StateStorage.GetInt(window->GetID("previous_tab"), -1);
-        return -1;
-    };
-    press_key(ImGuiKey_W);
-    expect(active_tab() == 4, "help blocks the next-tab shortcut");
-    press_key(ImGuiKey_Q);
-    expect(active_tab() == 4 && ui::context_help_open() && settings::current().free_camera == free_camera,
-        "help blocks the previous-tab shortcut and leaves Free Camera unchanged");
-    auto *help_window = ImGui::FindWindowByName("Setting Help##context_help");
-    expect(help_window && help_window->ScrollMax.y == 0.f,
-        "a long Free Camera guide scrolls its body while keeping Close fixed");
-    if (help_window) {
-        ImGui::FocusWindow(help_window);
-        ImGui::SetFocusID(help_window->GetID("Close##help_close"), help_window);
-        frame();
-        auto button = help_window->NavRectRel[ImGuiNavLayer_Main];
-        button.Translate(help_window->Pos);
-        expect(button.Max.y <= help_window->InnerRect.Max.y && button.Min.y >= help_window->InnerRect.Min.y,
-            "the guide Close button remains inside the modal with overflowing instructions");
-        mouse.move(button.GetCenter());
-        frame();
-        mouse.button(true);
-        frame();
-        mouse.button(false);
-        frame();
-        frame();
-        expect(!ui::context_help_open() && ui::menu_over_game(), "the guide Close button dismisses only the guide");
-    }
-    expect(focus("Free Camera"), "the guide returns focus to its setting");
-    press_key(ImGuiKey_F1);
-    // Back dismisses only help; the menu remains open on its original page.
-    layer.request_back();
-    frame();
-    frame();
-    expect(!ui::context_help_open() && ui::menu_over_game() && focus("Free Camera"),
-        "Back dismisses the guide without leaving its parent page");
-    expect(focus("Free Camera Speed"), "the adjacent speed setting is present");
-    press_key(ImGuiKey_F1);
-    expect(!ui::context_help_open(), "Free Camera Speed has no duplicate information button");
-    const auto inline_path = sandbox / "free-camera-inline.txt";
-    settings::current().free_camera = true;
-    {
-        UiTextLog log(inline_path);
-        frame();
-    }
-    settings::current().free_camera = free_camera;
-    std::ifstream inline_file(inline_path);
-    const std::string inline_text{std::istreambuf_iterator<char>(inline_file), std::istreambuf_iterator<char>()};
-    expect(inline_text.find("W A S D") == std::string::npos && inline_text.find("On and off") == std::string::npos,
-        "enabling Free Camera does not duplicate the control guide among the options");
-    expect(select_page("Layered Armor"), "navigation fixture finds the QoL page");
-    press_key(ImGuiKey_Space);
-    frame();
-    frame();
-    expect(ui::layered_armor_screen_open() && ui::layered_armor_screen_path() == "Layered Armor",
-        "Layered Armor exposes a descriptive child-screen path");
-    SDL_Event touch{};
-    touch.type = SDL_EVENT_FINGER_DOWN;
-    touch.tfinger.windowID = SDL_GetWindowID(renderer.window());
-    touch.tfinger.touchID = 1;
-    touch.tfinger.fingerID = 99;
-    touch.tfinger.x = touch.tfinger.y = -1;
-    SDL_PushEvent(&touch);
-    touch.type = SDL_EVENT_FINGER_UP;
-    SDL_PushEvent(&touch);
-    renderer.pump_events();
-    frame();
-    frame();
-    renderer.capture_window(sandbox / "menu-child-navigation.bmp");
-    frame();
-    frame();
-    auto *parent = ImGui::FindWindowByName("##menu");
-    if (parent) {
-        ImGui::FocusWindow(parent);
-        ImGui::SetFocusID(parent->GetID("Back##touch_back_menu"), parent);
-    }
-    frame();
-    expect(parent && GImGui->NavId == parent->GetID("Back##touch_back_menu") && GImGui->NavIdIsAlive,
-        "a touch submenu presents Back instead of Close Menu");
-    if (parent) {
-        auto button = parent->NavRectRel[ImGuiNavLayer_Main];
-        button.Translate(parent->Pos);
-        mouse.move(button.GetCenter());
-        frame();
-        mouse.button(true);
-        frame();
-        mouse.button(false);
-        frame();
-        frame();
-    }
-    expect(!ui::layered_armor_screen_open() && ui::menu_over_game(),
-        "the shared touch Back request returns to QoL without resuming the game");
-    renderer.capture_window(sandbox / "menu-navigation-update.bmp");
-    frame();
-    frame();
-    SDL_SetWindowSize(renderer.window(), 2720, 1224);
-    // The preceding Back tap used the scripted desktop mouse. Restore a real
-    // finger source before asserting the phone-only tab and footer geometry.
-    touch.type = SDL_EVENT_FINGER_DOWN;
-    expect(SDL_PushEvent(&touch), "phone viewport selects finger input");
-    touch.type = SDL_EVENT_FINGER_UP;
-    expect(SDL_PushEvent(&touch), "phone viewport releases its finger");
-    renderer.pump_events();
-    for (int i = 0; i < 4; ++i) frame();
-    expect(layer.input_device() == ui::InputDevice::Touch, "phone geometry is measured with touch input active");
-    auto *phone_panel = ImGui::FindWindowByName("##menu");
-    auto *phone_content = content();
-    const ImGuiWindow *phone_tabs{};
-    for (const auto *candidate : GImGui->Windows)
-        if (std::string_view(candidate->Name).find("##menu/tab_strip") != std::string_view::npos)
-            phone_tabs = candidate;
-    const float phone_row = std::max(std::round(layer.font_size() * 1.9f), layer.touch_target());
-    expect(phone_content && phone_panel && phone_content->Size.y >= phone_row * 5.f &&
-            phone_content->Size.y >= phone_panel->Size.y * .5f,
-        "landscape phone menu reserves at least five option rows and half the panel for its list");
-    expect(phone_tabs && !phone_tabs->ScrollbarX && phone_tabs->ScrollMax.x > 0.f,
-        "phone tabs still scroll horizontally with no visible horizontal scrollbar");
-    renderer.capture_window(sandbox / "menu-phone-landscape.bmp");
-    frame();
-    frame();
-    SDL_SetWindowSize(renderer.window(), 1280, 720);
-    renderer.pump_events();
-    for (int i = 0; i < 4; ++i) frame();
-    // The header close action resumes directly, including from a child screen.
-    expect(focus("Layered Armor"), "Layered Armor parent row is restored after Back");
-    press_key(ImGuiKey_Space);
-    frame();
-    auto *panel = ImGui::FindWindowByName("##menu");
-    if (panel) {
-        const float side = std::max(layer.font_size() * 1.9f, layer.comfortable() ? layer.touch_target() : 0.f);
-        const ImVec2 at{panel->WorkRect.Max.x - side * .5f, panel->WorkRect.Min.y + side * .5f};
-        mouse.move(at);
-        frame();
-        mouse.button(true);
-        frame();
-        mouse.button(false);
-        frame();
-        frame();
-    }
-    expect(!ui::menu_over_game() && !ui::take_quit_request(),
-        "header close resumes from a submenu without quitting the game");
-    if (ui::menu_over_game()) {
-        layer.request_menu_close();
-        frame();
-    }
-    SDL_SetWindowSize(renderer.window(), old_width, old_height);
-    renderer.pump_events();
-    io.ConfigFlags = flags;
-}
 
 void footer_readability_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox) {
     auto &layer = ui::Layer::get();
@@ -6606,47 +6369,6 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
 
     change_video("Network Overlay", ImGuiKey_Space);
     page();
-    const bool layered_before_open = settings::current().layered_armor;
-    change_video("Layered Armor", ImGuiKey_Space);
-    expect(ui::layered_armor_screen_open() && ui::menu_over_game(),
-        "QoL Layered Armor row opens its editor inside the actual menu");
-    expect(settings::current().layered_armor == layered_before_open,
-        "opening the layered editor leaves the armor setting unchanged");
-    // Feed a real SDL virtual pad: the backend replaces synthetic ImGui gamepad keys each frame.
-    SDL_VirtualJoystickDesc back_desc{};
-    SDL_INIT_INTERFACE(&back_desc);
-    back_desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    back_desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
-    back_desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    back_desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
-    back_desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
-    back_desc.name = "Public layered menu controller";
-    const auto back_id = SDL_AttachVirtualJoystick(&back_desc);
-    auto *back_pad = back_id ? SDL_OpenGamepad(back_id) : nullptr;
-    expect(back_pad != nullptr, "layered menu Back fixture opens a real SDL virtual gamepad");
-    if (back_pad) {
-        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, &back_pad, 1);
-        renderer.pump_events();
-        frame();
-        frame();
-        auto *back_joystick = SDL_GetGamepadJoystick(back_pad);
-        const auto back_button = ui::Layer::get().confirm_south() ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH;
-        expect(SDL_SetJoystickVirtualButton(back_joystick, back_button, true), "layered menu Back button presses");
-        SDL_UpdateJoysticks();
-        renderer.pump_events();
-        frame();
-        expect(SDL_SetJoystickVirtualButton(back_joystick, back_button, false), "layered menu Back button releases");
-        SDL_UpdateJoysticks();
-        renderer.pump_events();
-        frame();
-        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_AutoAll);
-        SDL_CloseGamepad(back_pad);
-    }
-    if (back_id) SDL_DetachVirtualJoystick(back_id);
-    renderer.pump_events();
-    frame();
-    expect(!ui::layered_armor_screen_open() && ui::menu_over_game() && !ui::take_quit_request(),
-        "back closes the layered editor and returns to QoL without closing the menu");
     {
         const auto saved_combat = settings::current();
         settings::current().damage_numbers = false;
@@ -6746,9 +6468,8 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
             reset_qol.free_camera_hide_hud == qol_defaults.free_camera_hide_hud,
         "QoL defaults also restore the experimental camera controls on its page");
     expect(reset_qol.internal_scale == before_qol_reset.internal_scale && reset_qol.volume == before_qol_reset.volume &&
-            reset_qol.adhoc == before_qol_reset.adhoc && reset_qol.adhoc_server == before_qol_reset.adhoc_server &&
-            reset_qol.layered_armor == before_qol_reset.layered_armor,
-        "QoL defaults preserve other pages and the separate layered armor editor");
+            reset_qol.adhoc == before_qol_reset.adhoc && reset_qol.adhoc_server == before_qol_reset.adhoc_server,
+        "QoL defaults preserve other pages");
     settings::current() = before_qol_reset;
     page();
     page();
@@ -6901,122 +6622,6 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
         (menu_io.ConfigFlags & ~ImGuiConfigFlags_NoMouse) | (saved_config_flags & ImGuiConfigFlags_NoMouse);
 }
 
-void layered_armor_ui_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime) {
-    auto &layer = ui::Layer::get();
-    expect(layer.attach(renderer), "layered fixture attaches the real UI");
-    layer.set_interactive(true);
-    const auto saved = settings::current();
-    settings::current().layered_armor = false;
-    settings::current().layered_all = false;
-    settings::current().layered_pieces.fill(game::layered::kReal);
-    auto frame = [&](const char *focus = nullptr, bool back = false) {
-        layer.begin_frame();
-        ui::begin_panel("##layered-contract", "Public layered armor", "", false);
-        ui::begin_content();
-        if (focus) {
-            auto *w = ImGui::GetCurrentWindow();
-            ImGui::FocusWindow(w);
-            ImGui::SetFocusID(w->GetID(focus), w);
-            ImGui::SetNavCursorVisible(true);
-        }
-        if (ui::layered_armor_screen_open())
-            ui::layered_armor_screen(back);
-        else
-            ui::layered_armor_row();
-        ui::begin_footer();
-        ui::hints({{ui::Control::Confirm, "Choose"}, {ui::Control::Back, "Back"}});
-        ui::end_panel();
-        layer.end_frame();
-        renderer.present_ui(false);
-    };
-    auto select = [&](const char *id) {
-        frame(id);
-        frame(id);
-        ImGui::GetIO().AddKeyEvent(ImGuiKey_Space, true);
-        frame(id);
-        ImGui::GetIO().AddKeyEvent(ImGuiKey_Space, false);
-        frame();
-    };
-    select("Layered Armor");
-    expect(ui::layered_armor_screen_open(), "layered menu opens before any hunter frame is attached");
-    frame();
-    frame(nullptr, true);
-    expect(!ui::layered_armor_screen_open(), "back closes unloaded layered page");
-    auto &memory = runtime.memory();
-    game::attach(runtime);
-    select("Layered Armor");
-    select("Head##layered4");
-    expect(settings::current().layered_pieces[4] == game::layered::kReal,
-        "unloaded hunter cannot choose a disabled armor part");
-    frame(nullptr, true);
-    memory.store16(game::kCharacter, 'P');
-    memory.store8(game::kCharacter + game::kCharacterSex, 0);
-    memory.store8(game::kCharacter + game::kCharacterInnerWear, 0);
-    const auto worn = game::kCharacter + game::kCharacterArmor + 4 * game::kEquipmentRecord;
-    memory.store8(worn, 1);
-    memory.store8(worn + 1, 4);
-    memory.store16(worn + 2, 1);
-    memory.store8(game::kEquipmentBox, 1);
-    memory.store8(game::kEquipmentBox + 1, 4);
-    memory.store16(game::kEquipmentBox + 2, 2);
-    constexpr std::uint32_t table = game::kTextBlock + 0x1000;
-    memory.store32(game::kTextBlock + 29 * 4, 0x1000);
-    const std::array<std::string, 4> names{"", "Public worn head", "Public owned head", "Public unowned head"};
-    std::uint32_t offset = 20;
-    for (unsigned id = 0; id < names.size(); ++id) {
-        memory.store32(table + id * 4, offset);
-        for (char c : names[id]) memory.store8(table + offset++, static_cast<unsigned char>(c));
-        memory.store8(table + offset++, 0);
-        memory.store8(game::kHeadData + id * game::kArmorRecord + 4, 1);
-    }
-    memory.store32(table + 16, 0xffffffff);
-    game::GuestRam guest(memory);
-    const auto offers = game::layered::offers(guest, 4, false);
-    expect(offers.size() == 2 && offers[0].id == 1 && offers[0].worn && offers[1].id == 2 && offers[1].owned,
-        "synthetic loaded hunter offers only its independently named worn and owned armor");
-    std::vector<std::uint8_t> before;
-    for (std::uint32_t at = game::kCharacter; at < game::kEquipmentBox + game::kEquipmentRecord; ++at)
-        before.push_back(memory.load8(at));
-    select("Layered Armor");
-    select("Layered Armor");
-    expect(settings::current().layered_armor, "page toggles the real layered-armor setting");
-    select("Head##layered4");
-    select("##nothing");
-    expect(settings::current().layered_pieces[4] == 0, "Nothing stores exactly the bare-part choice");
-    select("Head##layered4");
-    select("##piece2");
-    expect(settings::current().layered_pieces[4] == 2, "owned armor list selects its exact public piece id");
-    select("Head##layered4");
-    select("##real");
-    expect(settings::current().layered_pieces[4] == game::layered::kReal,
-        "Real equipment restores the sentinel rather than copying worn armor");
-    select("List All Armor");
-    expect(settings::current().layered_all, "all-armor toggle changes the list policy");
-    select("Head##layered4");
-    frame();
-    select("##piece3");
-    expect(settings::current().layered_pieces[4] == 3, "all-armor list allows a wearable unowned piece");
-    select("Show the Real Equipment Everywhere");
-    expect(std::all_of(settings::current().layered_pieces.begin(), settings::current().layered_pieces.end(),
-               [](auto p) { return p == game::layered::kReal; }),
-        "reset restores every part to its real equipment independently");
-    select("Head##layered4");
-    frame(nullptr, true);
-    select("Chest##layered0");
-    frame();
-    frame(nullptr, true);
-    frame(nullptr, true);
-    expect(!ui::layered_armor_screen_open(), "piece-list back returns to page and page back closes it");
-    for (unsigned i = 0; i < before.size(); ++i)
-        expect(
-            memory.load8(game::kCharacter + i) == before[i], "layered UI never modifies the hunter or equipment box");
-    memory.store16(game::kCharacter, 0);
-    memory.store8(worn, 0);
-    memory.store8(game::kEquipmentBox, 0);
-    settings::current() = saved;
-    settings::save();
-    layer.set_interactive(false);
-}
 
 void font_menu_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox) {
     auto &layer = ui::Layer::get();
@@ -7832,7 +7437,6 @@ int run_contracts(int scripts) {
         hud_gamepad_contracts(renderer);
         touch_editor_contracts(renderer, sandbox);
         menu_touch_widget_contracts(renderer, sandbox);
-        menu_navigation_improvements_contracts(renderer, sandbox);
         footer_readability_contracts(renderer, sandbox);
         touch_event_contracts(renderer);
         auto &player = settings::current();
@@ -8279,7 +7883,6 @@ int run_contracts(int scripts) {
     }
     expect(ui::take_screenshot().empty(), "UI screenshot without a presented game target reports no picture");
     unavailable_renderer_contracts(sandbox);
-    layered_armor_ui_contracts(renderer, fixture.runtime);
     media_renderer_contracts(fixture, renderer);
     render_contracts(renderer);
     primitive_contracts(renderer);
@@ -8333,7 +7936,6 @@ int run_contracts(int scripts) {
     hud_gamepad_contracts(renderer);
     touch_editor_contracts(renderer, sandbox);
     menu_touch_widget_contracts(renderer, sandbox);
-    menu_navigation_improvements_contracts(renderer, sandbox);
     footer_readability_contracts(renderer, sandbox);
     touch_event_contracts(renderer);
     scripted_mouse_contracts(renderer);
@@ -8341,7 +7943,6 @@ int run_contracts(int scripts) {
 #if defined(MHP3RD_DEBUG_MENU)
     {
         game::GuestRam ram(fixture.runtime.memory());
-        clear_environment("MHP3RD_DEVICE_TEST");
         clear_environment("PSPRECOMP_COUNT_PC");
         auto pc_result = debug::run_command(ram, "pcstats");
         expect(pc_result.size() == 1u && pc_result[0].find("before startup") != std::string::npos,
@@ -8361,52 +7962,6 @@ int run_contracts(int scripts) {
         encounter_result = debug::run_command(ram, "encounter start unknown");
         expect(encounter_result[0].find("usage:") != std::string::npos,
             "unknown encounter presets are refused before any request or guest write");
-        debug::run_command(ram, "encounter start barioth");
-        const auto refused = debug::recent_log();
-        expect(!refused.empty() &&
-                refused.back().find("explicit developer device-test mode required") != std::string::npos &&
-                ram.load32(0x09FAC8D4u) == untouched,
-            "console encounter mutation requires the exact test-mode gate and preserves guest memory on refusal");
-        auto result = debug::run_command(ram, "observe 41");
-        expect(result.size() == 1 && result[0].find("unavailable") != std::string::npos,
-            "structured observations require explicit developer test mode");
-        set_environment("MHP3RD_DEVICE_TEST", "0");
-        result = debug::run_command(ram, "observe 41");
-        expect(result[0].find("unavailable") != std::string::npos,
-            "an explicit zero keeps developer observation mode off");
-        set_environment("MHP3RD_DEVICE_TEST", "1");
-        debug::run_command(ram, "encounter start barioth-tundra");
-        const auto unavailable = debug::recent_log();
-        expect(!unavailable.empty() &&
-                unavailable.back().find("original quest/native corpus unavailable") != std::string::npos,
-            "public synthetic artifacts cannot pretend to prepare an unavailable real-game encounter");
-        result = debug::run_command(ram, "observe 42");
-        expect(result.size() == 1 && result[0].find("\"request\":42") != std::string::npos &&
-                result[0].find("\"clock_us\":" + std::to_string(kernel().now_us())) != std::string::npos &&
-                result[0].find("\"vblanks\":" + std::to_string(kernel().vblank_count())) != std::string::npos &&
-                result[0].find("\"photo\":false") != std::string::npos,
-            "readbacks report actual kernel clocks and photo state rather than command acknowledgement");
-        result = debug::run_command(ram, "observe 43 perf");
-        expect(result[0].find("\"frame_ms\":[") != std::string::npos &&
-                result[0].find("\"speed_percent\":") != std::string::npos &&
-                result[0].find("\"frame_sequence\":" + std::to_string(perf::history_sequence())) != std::string::npos,
-            "explicit performance readback includes measured frame history and guest speed");
-        const auto &measured = perf::last_second();
-        for (const auto &[name, value] :
-            std::initializer_list<std::pair<const char *, double>>{{"guest_ms", measured.guest_ms},
-                {"render_ms", measured.render_ms}, {"wait_ms", measured.wait_ms}, {"pacing_ms", measured.pacing_ms},
-                {"ge_draws", measured.draws}, {"recorded_draws", measured.recorded_draws},
-                {"render_passes", measured.passes}, {"target_copies", measured.copies},
-                {"vertex_mib", measured.vertex_mib}, {"index_mib", measured.index_mib},
-                {"requested_rate", measured.requested_rate}, {"running_rate", measured.frame_rate}})
-            expect(result[0].find(std::string("\"") + name + "\":" + std::to_string(value)) != std::string::npos,
-                "performance observation preserves the actual component timing and workload counters");
-        expect(result[0].find(std::string("\"gpu_valid\":") + (measured.gpu_valid ? "true" : "false")) !=
-                    std::string::npos &&
-                result[0].find(std::string("\"gpu_ms\":") +
-                    (measured.gpu_valid ? std::to_string(measured.gpu_avg_ms) : "null")) != std::string::npos,
-            "unavailable GPU timestamps remain unknown instead of reporting a zero-cost GPU");
-        clear_environment("MHP3RD_DEVICE_TEST");
     }
 #endif
     audio_device_contracts();

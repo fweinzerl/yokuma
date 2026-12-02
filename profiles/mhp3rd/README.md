@@ -592,11 +592,10 @@ With touch, the tab-switch key caps and bottom key hints disappear. The bottom-r
 
 Only **QoL > Free Camera** has an information button (or F1 while focused). It opens the complete free-camera control guide, including movement, looking, speed, photo mode, frame stepping, reset and current screenshot binds. The guide scrolls while its Close button stays visible. Back dismisses it before returning to the parent menu. Other settings keep their descriptions in the footer.
 
-QoL groups Lock-On, Lock-On Marker and Layered Armor under **Modern Features:**, quest HUD visibility, per-block size and positioning under **HUD Settings:**, Fast Loading under **Quality of Life:**, and Fast-Forward and Fast-Forward Speed under **Singleplayer Only Cheats:**. Free-camera options remain under **Experimental Options:**. The page ends with **Reset to Defaults:** and **Restore QoL Defaults**.
+QoL groups Lock-On and Lock-On Marker under **Modern Features:**, quest HUD visibility, per-block size and positioning under **HUD Settings:**, Fast Loading under **Quality of Life:**, and Fast-Forward and Fast-Forward Speed under **Singleplayer Only Cheats:**. Free-camera options remain under **Experimental Options:**. The page ends with **Reset to Defaults:** and **Restore QoL Defaults**.
 
 Restore QoL Defaults also resets the free-camera controls. Explicit environment
-overrides, other settings pages and the separate layered armor editor's choices
-are preserved.
+overrides and other settings pages are preserved.
 
 Esc, or L3+R3 on a gamepad, opens Yakumo's menu over the game; the same again, back at its top level or Start closes it. Esc never quits the game: Steam's desktop controller layout on a Steam Deck sends Esc with the B button, so an Esc that arrives together with a gamepad button is ignored.
 
@@ -671,9 +670,6 @@ The Android app starts from other defaults where a phone differs, with the same 
 | Controls | A control's *Keyboard and Mouse* bindings under [Rebinding](#rebinding) (Move Forward … △ + ○, Fast-Forward, Screenshot, Frame Step, Hide HUD) | `input.bind.<control>` | | Up to four keys, mouse buttons or combinations, see [Keyboard and mouse](#keyboard-and-mouse); part of the preset |
 | QoL (Modern Features) | Lock-On | `input.lock_on` | `MHP3RD_LOCK_ON` | On (default) or off: what the [Lock on](#lock-on) bind does. Off, the bind does nothing |
 | QoL (Modern Features) | Lock-On Marker | `input.lock_on_marker` | | On (default) or off: a ring over the locked monster |
-| QoL (Modern Features → Layered Armor) | Layered Armor | `look.layered_armor` | `MHP3RD_LAYERED_ARMOR` | Off (default) or on: the hunter is drawn in the pieces chosen below; stats, skills and the save keep the real armor. See [Layered armor](#layered-armor) |
-| QoL (Modern Features → Layered Armor) | Head, Chest, Arms, Waist, Legs | `look.layered_head`, `look.layered_chest`, `look.layered_arms`, `look.layered_waist`, `look.layered_legs` | | `real` (default): the piece worn; `0`: nothing; otherwise the id of the armor piece to show |
-| QoL (Modern Features → Layered Armor) | List All Armor | `look.layered_all` | | Off (default): the lists offer the pieces the hunter wears or keeps in the equipment box; on: every piece its sex can wear |
 | QoL (Combat Information) | Damage Numbers | `qol.damage_numbers` | | Off (default): floating numbers for the local hunter's validated direct hits. Companions, other hunters and unknown sources are omitted |
 | QoL (Combat Information) | Monster HP Overlay | `qol.monster_hp` | | Off (default), Large Monsters, or All Monsters: current/maximum HP for living monsters in the hunter's area. Hidden in interfaces and with Hide HUD |
 | QoL (Combat Information) | HP Panel Layout | `qol.monster_hp_x`, `qol.monster_hp_y` | | Six screen presets or a manually placed HP stack. Drag with mouse/touch or fine-tune with keyboard/gamepad. Coordinates 0-1, default top center (0.5, 0); fits the game picture after resizing |
@@ -846,16 +842,6 @@ The choices are kept in `mods.ini` next to `settings.ini`: `[general] enabled`, 
 How it works: every file of the game comes from `DATA.BIN`, and the file I/O reads it for the game. The game reads its directory once, a table of where each file starts and a table of exact sizes, and then reads each file from its first block to exactly the size given, trusting the tables alone. With mods on, the file I/O serves an archive with the mods' files in it: a mod's file is encrypted for its place in the archive (the obfuscation is keyed by the block a file starts at), a file that no longer fits its blocks grows, every file after it moves up and is re-keyed on the way, and the directory says the same. With no mod on, not a byte changes. `host/mods/` holds the machinery, which knows no game (the mods folder, `mod.ini`, choices, conflicts, import, a file's bytes with mods), and the `mhp3rd_*` files this game's archive and format.
 
 `MHP3RD_TRACE_MODS=1` logs what the mods change, each read they serve (`[mods] read 0FEE +0 131072 of 628736 bytes: replaced by …`) and each write made after an overlay loads; problems with a mod are logged whether it is set or not. `MHP3RD_TRACE_DATA_BIN=1` logs the id of every file the game reads while a mod is on: change the equipment on screen and the new ids are the files to target.
-
-### Layered armor
-
-**Layered Armor** (QoL → Modern Features → Layered Armor, `look.layered_armor`) draws your hunter in other armor than it wears, part by part, while everything else keeps the real armor: defense, resistances, skills, the Equipment screen, the save and what the game sends to other players. It is off by default, and off it changes nothing at all.
-
-The page has the switch and a row per part (head, chest, arms, waist, legs). Each row opens a list: *Real Equipment*, *Nothing* (the bare part, or the inner wear where the game shows it), then the pieces your hunter wears or keeps in the equipment box, with the game's own names; *List All Armor* offers every piece a hunter of that sex can wear. A piece the hunter's sex cannot wear shows the real one. The choices are kept in `settings.ini`, not in the game's save, so the save stays exactly what a PSP or another emulator expects. They apply to whichever character is loaded.
-
-A change shows the next time the game loads the hunter: entering another area, starting or leaving a quest, or changing equipment at the item box. Only the parts that changed are read again.
-
-**Other players** see your real armor: layered armor only changes what your own game draws for your own hunter, and other hunters are drawn from what their games sent. [LAYERED_ARMOR.md](../../docs/LAYERED_ARMOR.md) says what was traced and how. `MHP3RD_TRACE_LAYERED_ARMOR=1` logs each part it draws differently.
 
 ## Saving and loading
 
@@ -1446,8 +1432,6 @@ With the setting off nothing is hooked into the display lists, no input is read 
 | `MHP3RD_TRACE_LOAD=1` | Four `[loadtrace]` lines a second: real and emulated time, flips, disc and memory stick reads, the loudest audio sample, time spent holding the game to real time, and which guest threads had the CPU. What [Fast loading](#fast-loading) was measured with |
 | `MHP3RD_TRACE_MODS=1` | What the [mods](#mods) change at start and after each change, every `DATA.BIN` read they serve, and each write made after an overlay loads |
 | `MHP3RD_TRACE_DATA_BIN=1` | While a mod is on, the id of every `DATA.BIN` file the game reads (`[mods] data 034B (32768 bytes)`): how to find the file behind a model on screen |
-| `MHP3RD_TRACE_LAYERED_ARMOR=1` | Each armor part [layered armor](#layered-armor) draws differently (`[layered] Chest: model 22 instead of the worn piece's`), and each time a changed look makes the hunter load its models again |
-| `MHP3RD_LAYERED_PREVIEW_FIX=0` | Disable the Smithy preview appearance consistency guard for diagnosis; normal play should leave it enabled |
 | `MHP3RD_TRACE_SAVEDATA=1` | Log every field of each save-data request and each status poll |
 | `MHP3RD_TRACE_SYNC=1` | Trace semaphores, event flags and mutexes; `MHP3RD_TRACE_SYNC_LIMIT` caps the lines (default 4000) |
 | `MHP3RD_STARVATION_INTERVAL` | Dispatches between virtual-clock advances in code that never calls an import |
@@ -1467,8 +1451,6 @@ With the setting off nothing is hooked into the display lists, no input is read 
 | `MHP3RD_TRACE_3D=1` | Per-frame counts of transformed draws, their targets and screen-space bounds |
 | `MHP3RD_DEBUG_MENU=1` | Developer builds only: show the menu's **Debug** page, with cheats for testing (money, any item or equipment piece into the boxes, infinite health and stamina, a frozen quest clock, monsters at 1 health, and starting any village or Guild Hall quest straight from the village or the Hall). Release builds (`-DMHP3RD_RELEASE=ON`) do not contain it, and it writes nothing during ad hoc play. See [docs/DEBUG_MENU.md](../../docs/DEBUG_MENU.md) |
 | `MHP3RD_DEBUG_COMMANDS=path` | With `MHP3RD_DEBUG_MENU=1`: a file read while the game runs; each line appended to it is a command run at the next flip (memory search and dumps, `give`, `money`, `giveequip`, `quest`, `quest start` and more), answered with `[debug]` lines. The commands are listed in [docs/DEBUG_MENU.md](../../docs/DEBUG_MENU.md) |
-| `MHP3RD_DEVICE_TEST=1` | Explicit developer-only structured readbacks for the automatic device suite, including paused photo observations. Together with the Debug gate, enables the [Barioth encounter preset](../../docs/DEBUG_MENU.md#fast-barioth-encounter) and private fixed-tick benchmark on copied fixtures; ordinary runs retain their existing behavior |
-| `MHP3RD_DEVICE_TEST_RTC_US` | With explicit developer test mode: pin the boot RTC to a Unix timestamp in microseconds from 2000 through 2100; ignored in ordinary/release runs |
 | `MHP3RD_FIND_CAMERA=1` | Hunt guest memory for the words the camera is kept in, by what they do: one hunt against the yaw the view matrix reports and one against its pitch, trying every word as a float, a 32-bit and a 16-bit number, and as an angle, a rate, or a rate read a frame early. `MHP3RD_FIND_CAMERA_OUT` names a file the surviving list is written to |
 | `MHP3RD_FIND_STEP=N` | Keep the 16-bit fields that move by exactly N between turning frames. The camera's own yaw moves by 1150, which is 1150/65536 of a turn |
 | `MHP3RD_FIND_FLOAT=V`, `MHP3RD_FIND_INT32=N` | List every place in guest memory holding that value. `MHP3RD_FIND_INT16_WIDE=1` searches 16-bit fields instead of 32-bit |
@@ -1600,7 +1582,7 @@ host/text/                       The game's own text in the player's language: t
 host/camera/                     Camera input from every device, the driver for the game's own camera, its view's shape, the free camera
 host/input/                      Bindings and control presets: names, settings.ini spelling, combinations, what held inputs press; the touch controls' logic
 host/ui/                         Yakumo's own interface (Dear ImGui): in-game menu, setup screens, file browser, on-screen keyboard
-host/game/                       What the host reads from the running game: its memory, the character, the game's text, which file holds a piece of equipment's model; layered armor
+host/game/                       What the host reads from the running game: its memory, the character, the game's text, which file holds a piece of equipment's model
 host/debug/                      Developer tools (not in release builds): the game's money, boxes and quest state, cheats, command file
 host/overlays.{hpp,cpp}          Overlay library loading and run-time installation
 host/kernel/kernel.{hpp,cpp}     Scheduler, waits, virtual clock, interrupts, memory

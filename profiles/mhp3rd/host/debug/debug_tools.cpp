@@ -272,11 +272,6 @@ void request_quest_start(std::uint16_t id) {
 }
 
 void request_encounter_start() {
-    const char *mode = std::getenv("MHP3RD_DEVICE_TEST");
-    if (!mode || std::strcmp(mode, "1") != 0) {
-        log("encounter refused: explicit developer device-test mode required");
-        return;
-    }
     const auto *quest = find_quest(encounter::kQuest);
     if (!quest || !initial_area_original() || !state().runtime) {
         log("encounter refused: original quest/native corpus unavailable");

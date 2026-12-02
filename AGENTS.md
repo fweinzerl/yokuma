@@ -22,7 +22,6 @@ Read the documents relevant to the task before changing code, testing, packaging
 | [SOURCE_PROVENANCE.md](docs/SOURCE_PROVENANCE.md) | License boundaries, independently written implementations and third-party notices |
 | [DATA_BIN.md](docs/DATA_BIN.md) | Archive layout, obfuscation, overlay entries, file IDs and mod I/O |
 | [EQUIPMENT_MODS.md](docs/EQUIPMENT_MODS.md) | Equipment model/file lookup, traced tables and mod targets |
-| [LAYERED_ARMOR.md](docs/LAYERED_ARMOR.md) | Appearance overrides, model hooks, reload behavior and multiplayer visibility |
 | [TEXT_TRANSLATION.md](docs/TEXT_TRANSLATION.md) | Translation format, import safety limits, text tools and runtime tests |
 | [ADAPTIVE_CONTROLS.md](docs/ADAPTIVE_CONTROLS.md) | Compact touch layout proposals, icon assets and interaction/gesture validation gaps |
 | [DEBUG_MENU.md](docs/DEBUG_MENU.md) | Developer tools, command-file automation, guest state and quest testing |

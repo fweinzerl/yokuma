@@ -13,7 +13,6 @@
 #endif
 #include "ui/input_script.hpp"
 #include "ui/layer.hpp"
-#include "ui/layered_armor_screen.hpp"
 #include "ui/mods_screen.hpp"
 #include "ui/save_screen.hpp"
 #include "ui/texture_pack_screen.hpp"
@@ -201,8 +200,6 @@ std::string Menu::path() const {
         child = "Fonts";
     else if (tab_ == 2)
         child = controllers_screen_path();
-    else if (tab_ == 4)
-        child = layered_armor_screen_path();
     else if (tab_ == 5)
         child = mods_screen_path();
     else if (tab_ == 6) {
@@ -240,7 +237,7 @@ bool Menu::frame() {
     // Back closes the font list, or the save import and export, before it
     // closes the menu.
     bool font_list_was_open = (texture_pack_screen_open() || (tab_ == 0 && font_list_open())) ||
-        (tab_ == 2 && controllers_screen_open()) || (tab_ == 4 && layered_armor_screen_open()) ||
+        (tab_ == 2 && controllers_screen_open()) ||
         (tab_ == 5 && mods_screen_open()) || (tab_ == 6 && (save_screen_open() || translation_screen_open()));
 #if defined(MHP3RD_DEBUG_MENU)
     font_list_was_open = font_list_was_open || (tab_ == 7 && debug_screen_open());
@@ -384,7 +381,7 @@ bool Menu::frame() {
     else if (binding == BindingsFocus::Reset)
         hints({{Control::Confirm, "Reset action"}, {Control::Back, "Back"}, {Control::Tabs, "Section"},
             {Control::Menu, "Resume"}});
-    else if (tab_ >= 5 || (tab_ == 4 && layered_armor_screen_open()) || binding == BindingsFocus::Fix)
+    else if (tab_ >= 5 || binding == BindingsFocus::Fix)
         hints({{Control::Confirm, "Select"}, {Control::Back, "Back"}, {Control::Tabs, "Section"},
             {Control::Menu, "Resume"}});
     else
@@ -1534,7 +1531,6 @@ void Menu::network() {
 }
 
 void Menu::qol() {
-    if (layered_armor_screen(back_)) return;
     settings::Settings &s = settings::current();
     section("Modern Features:");
     {
@@ -1561,7 +1557,6 @@ void Menu::qol() {
             settings::save();
         }
     }
-    layered_armor_row();
     section("Combat Information:");
     if (toggle_row("Damage Numbers", s.damage_numbers,
             options_for("qol.damage_numbers",

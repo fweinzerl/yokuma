@@ -97,30 +97,6 @@ overlay.
 
 ## The command file
 
-The automatic device suite uses `observe REQUEST`,
-`observe REQUEST perf`, `observe REQUEST text BASE TABLE INDEX` and
-`observe REQUEST field BASE REF` for structured read-only results. This channel
-requires a developer build and the exact `MHP3RD_DEVICE_TEST=1` gate; it does not
-write guest memory. Invalid/unloaded actor, overlay and text ranges produce
-unknown fields, rather than evidence of a successful check. Completed original
-text loads remain observable even when the selected language has no matching key.
-Observation requests also work while the test session is held in photo mode.
-
-`observe REQUEST perf` includes CPU guest/render/wait/pacing time, GPU time
-(`null` when timestamps are unavailable), GE/recorded draw counts, render passes,
-target copies and requested/running presentation rates. These share the existing
-`perf_second` window: repeated reads of the same window are not new samples.
-`frame_ms` is a rolling presentation history, so overlapping readbacks must not
-be concatenated as independent frames. `frame_sequence` counts actual presents
-monotonically, including across pauses, and permits collecting each new frame
-exactly once. Use guest speed and the 30 Hz game clock
-alongside presentation FPS when investigating combat slowdowns such as #330.
-
-`MHP3RD_DEVICE_TEST_RTC_US` optionally pins the boot RTC to a Unix timestamp in
-microseconds from 2000 through 2100. It is accepted only with explicit developer
-test mode; ordinary/release runs keep the wall clock. Pin the same value for
-repeatable same-device comparisons and record it in the private configuration.
-
 `MHP3RD_DEBUG_COMMANDS=<file>` (with `MHP3RD_DEBUG_MENU=1`) names a file read
 while the game runs, like `MHP3RD_INPUT_LIVE`: each line appended to it runs
 at the next flip, and its answer is printed as `[debug]` lines. Together with
@@ -174,8 +150,7 @@ The quest commands put a test where it is needed and keep the quest from
 interrupting it, as they did for [#225](https://github.com/TeamGDB/Yakumo/issues/225)
 (an ice wall in the Tundra):
 
-The game runs with `MHP3RD_DEBUG_MENU=1`, `MHP3RD_DEVICE_TEST=1` (for the
-encounter) and `MHP3RD_DEBUG_COMMANDS=cmd.txt`, on copied saves, and waits in
+The game runs with `MHP3RD_DEBUG_MENU=1` and `MHP3RD_DEBUG_COMMANDS=cmd.txt`, on copied saves, and waits in
 the village:
 
 ```bash
@@ -209,8 +184,7 @@ store, and only a run that starts with it set can watch.
 
 ### Fast Barioth encounter
 
-In an isolated developer session with **both** `MHP3RD_DEBUG_MENU=1` and
-`MHP3RD_DEVICE_TEST=1`, choose **Debug → Barioth encounter**, or append
+With `MHP3RD_DEBUG_MENU=1`, choose **Debug → Barioth encounter**, or append
 `encounter start barioth` to the command file. Use copied saves/settings.
 The original village quest 507 pays its normal fee and loads its own resources.
 After continuously stable village readiness, the preset wraps the game's traced

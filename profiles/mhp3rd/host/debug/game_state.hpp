@@ -189,7 +189,7 @@ void set_money(Ram &ram, std::uint32_t zenny);
 
 // Console commands for the game's own structures; false for an unknown one.
 bool game_command(Ram &ram, const std::string &command, const std::vector<std::string> &args,
-    std::vector<std::string> &out, std::uint32_t observed_hunter = 0u);
+    std::vector<std::string> &out);
 
 struct HeldCheats;
 

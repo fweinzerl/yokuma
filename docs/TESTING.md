@@ -24,8 +24,6 @@
 
 - **Editable PSP touch controls** (`mhp3rd_touch_tests`, `mhp3rd_settings_tests` and `mhp3rd_touch_ui_tests`) use synthetic placements and SDL fingers to check safe-area coordinates, relative size percentages across screen shapes/insets, click-versus-drag preservation, visibility, independent PSP/Action settings, combination insertion/removal and capacity, simultaneous button ownership, D-pad toggling and release, virtual R3 button/movement/camera bindings in Camera/D-Pad/Off modes and cancellation, and floating/fixed sticks. The UI mode also exercises both editors and retains a synthetic window capture in the printed temporary directory. These public tests require no game data. Actual Android touch hardware, haptics and gameplay remain separate manual checks.
 
-- **Automatic device suite** (`profiles/mhp3rd/tools/device_suite.py`) runs the ten standard pre-release categories against private copied game/save/language fixtures. DEVICE_SUITE.md maps their independent state, file, pixel and PCM assertions and documents the single command. Its public Python regressions cover changed outcomes, bounded real synthetic child sessions, language/image restoration, paired ownership and cleanup, readback identity, timing calibration and reservation phase/history enforcement. Run them with `python3 -m unittest discover -s scripts/ci -p 'test_device*.py'`; the normal full Python suite includes them. Native debug/text tests reject invalid observed actor, scene, text and loader ranges, and verify original-language blocks without treating missing keys as runtime failure. These public synthetic contracts do not establish real-device gameplay coverage. Unsupported or unfinished device subchecks remain NOT TESTED.
-
 - **Renderer and UI fixtures** (`mhp3rd_renderer_ui_tests` and its compatibility, legacy and checked variants) use public synthetic frames, guest memory and SDL virtual controllers. Tests select keyboard/gamepad input through SDL events, isolate scripted UI mouse coordinates from the desktop cursor, close mapping-file readers before replacing files on Windows, and configure both SDL and the executable's CRT environment so diagnostic flags reach the real host code. Menu text entry waits at most sixteen frames for queued input to be consumed between editing steps; disabling mouse interaction alone does not prevent cursor events from delaying ImGui's keyboard/text queue. The menu checks include returning from Layered Armor to QoL without closing the menu, changing the moved settings and editing the hunter name after gamepad navigation. Input-script, UI lifecycle and bounded texture-cache modes share this executable and have separate CTest timeouts. The live-input checks use explicit CRLF and LF bytes to verify complete lines, pending partial input, truncation and quitting on every platform. No game data is required.
 
 - **GPU decode diagnostics** in the checked renderer/UI variant compare original draws with independently specified CPU vertices, including animated raw skinning. Intermediate replay writes its diagnostic output to a reserved region so blended bones cannot overwrite the original draw's result. The fixture allows several 60 Hz presents per animated bone update, retaining strict mismatch detection and framebuffer assertions.
@@ -553,26 +551,7 @@ for bounded human or visual-agent checks with local game data. Run the synthetic
 `mhp3rd_quest_translation_latency_tests` through CTest to detect delayed quest
 list/detail translation under multiple pending loads.
 
-## Shared device scenarios and manual evidence
-
-For menu regrouping and compact performance displays, use the `settings-menu`
-and `performance-overlay` scenarios and the
-[checkpoint guide](../profiles/mhp3rd/tests/manual/settings_menu.md).
-Record image reviews separately from physical-input confirmation; a boot or
-headless test cannot certify these visual checks.
-
-DEVICE_TESTING.md describes bounded copied-fixture scenarios
-for local physical hosts, SSH, physical/emulated Android and optional Device
-Streaming. Use `make device-scenarios`, `make device-run` and the review CLI to
-reproduce bugs with the same expectations for humans and visual agents.
-Automatic observations and visual/gameplay assessments are separate; captures
-and process startup alone never establish a pass. Save addresses, project IDs
-and fixture paths in ignored local configuration, not committed scenarios.
-
-The public Python suite discovers synthetic runner contracts without game data
-or cloud access. Hardware/gameplay and human checks remain explicit evidence
-gaps. Final release packages use the normal-player checklist; developer quest
-shortcuts are diagnostic only.
+## Manual evidence
 
 ### Small fixes (#320)
 

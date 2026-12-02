@@ -71,22 +71,6 @@ if(MHP3RD_GENERATED)
     set(MHP3RD_HUD_INC "${CMAKE_CURRENT_BINARY_DIR}/generated_hooks/hud_functions.inc")
     file(CONFIGURE OUTPUT "${MHP3RD_HUD_INC}" CONTENT "${hud_lines}" @ONLY)
 
-    # Layered armor (host/game/layered_armor_hook.cpp) stands in for the game's
-    # lookup of an armor part's model and wraps the hunter's load step, so
-    # their units are read from the corpus too.
-    set(MHP3RD_LAYERED_FUNCTIONS 08869778 088A5564 088A5324)
-    list(JOIN MHP3RD_LAYERED_FUNCTIONS "|" layered_pattern)
-    set(layered_lines "")
-    foreach(unit IN LISTS MHP3RD_GENERATED)
-        file(STRINGS "${unit}" hits REGEX "register_function\\(0x(${layered_pattern})u, &recomp_unit_[0-9]+,")
-        foreach(hit IN LISTS hits)
-            string(REGEX MATCH "0x[0-9A-F]+u, &recomp_unit_[0-9]+" pair "${hit}")
-            string(REPLACE ", &" ", " pair "${pair}")
-            string(APPEND layered_lines "MHP3RD_LAYERED_FUNCTION(${pair})\n")
-        endforeach()
-    endforeach()
-    set(MHP3RD_LAYERED_INC "${CMAKE_CURRENT_BINARY_DIR}/generated_hooks/layered_armor_functions.inc")
-    file(CONFIGURE OUTPUT "${MHP3RD_LAYERED_INC}" CONTENT "${layered_lines}" @ONLY)
     # A regenerated corpus with the same file names must be read again.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MHP3RD_GENERATED})
 else()
@@ -149,7 +133,6 @@ if(MHP3RD_RENDERER)
             host/ui/layer.cpp
             host/ui/menu.cpp
             host/ui/combat_overlay.cpp
-            host/ui/layered_armor_screen.cpp
             host/ui/mods_screen.cpp
             host/ui/save_screen.cpp
             host/ui/setup_screens.cpp
@@ -282,8 +265,6 @@ set(MHP3RD_HOST_SOURCES
     host/game/equipment_models.cpp
     host/game/weapon_state.cpp
     host/game/control_context.cpp
-    host/game/layered_armor.cpp
-    host/game/layered_armor_hook.cpp
     third_party/tiny_aes/aes.c
 )
 # tiny-AES-c is C; the project only enables C++, which compiles it unchanged.
@@ -367,10 +348,6 @@ endif()
 if(MHP3RD_HUD_INC)
     target_compile_definitions(Yakumo PRIVATE
         "MHP3RD_HUD_FUNCTIONS_INC=\"${MHP3RD_HUD_INC}\"")
-endif()
-if(MHP3RD_LAYERED_INC)
-    target_compile_definitions(Yakumo PRIVATE
-        "MHP3RD_LAYERED_FUNCTIONS_INC=\"${MHP3RD_LAYERED_INC}\"")
 endif()
 # The NID table is compiled in, so the program reads nothing from the checkout
 # it was built in.
@@ -783,8 +760,7 @@ endif()
 add_executable(mhp3rd_equipment_models_tests
     tests/equipment_models_tests.cpp
     host/game/game_data.cpp
-    host/game/equipment_models.cpp
-    host/game/layered_armor.cpp)
+    host/game/equipment_models.cpp)
 target_include_directories(mhp3rd_equipment_models_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
 set_target_properties(mhp3rd_equipment_models_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 if(PSPRECOMP_BUILD_TESTS)
@@ -1170,7 +1146,6 @@ set_target_properties(mhp3rd_damage_numbers_tests PROPERTIES RUNTIME_OUTPUT_DIRE
 if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_damage_numbers_tests COMMAND mhp3rd_damage_numbers_tests)
 endif()
-target_compile_definitions(mhp3rd_test_host PRIVATE MHP3RD_DEVICE_CLOCK_TEST=1)
 target_include_directories(mhp3rd_test_host PUBLIC
     "${MHP3RD_PROFILE_DIR}/host" "${MHP3RD_PROFILE_DIR}/third_party"
     "${CMAKE_CURRENT_BINARY_DIR}/generated_nids")
@@ -1203,18 +1178,6 @@ set_target_properties(mhp3rd_kernel_hle_tests PROPERTIES RUNTIME_OUTPUT_DIRECTOR
 if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_kernel_hle_tests COMMAND mhp3rd_kernel_hle_tests)
     set_tests_properties(mhp3rd_kernel_hle_tests PROPERTIES TIMEOUT 60 ENVIRONMENT "MHP3RD_NO_RENDER=1;MHP3RD_TRACE_OSK=1")
-    add_test(NAME mhp3rd_device_clock_fixed COMMAND mhp3rd_kernel_hle_tests --rtc-fixed)
-    add_test(NAME mhp3rd_device_clock_normal COMMAND mhp3rd_kernel_hle_tests --rtc-real)
-    add_test(NAME mhp3rd_device_clock_invalid COMMAND mhp3rd_kernel_hle_tests --rtc-invalid)
-    add_custom_target(mhp3rd_device_clock_fixed DEPENDS mhp3rd_kernel_hle_tests)
-    add_custom_target(mhp3rd_device_clock_normal DEPENDS mhp3rd_kernel_hle_tests)
-    add_custom_target(mhp3rd_device_clock_invalid DEPENDS mhp3rd_kernel_hle_tests)
-    set_tests_properties(mhp3rd_device_clock_fixed PROPERTIES TIMEOUT 10 ENVIRONMENT
-        "MHP3RD_NO_RENDER=1;MHP3RD_DEVICE_TEST=1;MHP3RD_DEVICE_TEST_RTC_US=1609459200000000")
-    set_tests_properties(mhp3rd_device_clock_normal PROPERTIES TIMEOUT 10 ENVIRONMENT
-        "MHP3RD_NO_RENDER=1;MHP3RD_DEVICE_TEST=0;MHP3RD_DEVICE_TEST_RTC_US=1609459200000000")
-    set_tests_properties(mhp3rd_device_clock_invalid PROPERTIES TIMEOUT 10 ENVIRONMENT
-        "MHP3RD_NO_RENDER=1;MHP3RD_DEVICE_TEST=1;MHP3RD_DEVICE_TEST_RTC_US=1609459200000000junk")
 endif()
 
 add_executable(mhp3rd_media_tests

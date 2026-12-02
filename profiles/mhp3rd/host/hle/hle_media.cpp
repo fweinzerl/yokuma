@@ -13,7 +13,6 @@
 #include "game/weapon_state.hpp"
 #include "game/damage_hook.hpp"
 #include "game/control_context.hpp"
-#include "game/layered_armor.hpp"
 #include "platform/utf8_path.hpp"
 
 #include "audio/audio_sink.hpp"
@@ -406,9 +405,6 @@ bool run_photo_mode(Runtime &rt, gpu::VulkanRenderer &renderer, std::uint32_t ad
         }
         const perf::Clock::time_point now = perf::Clock::now();
         fly_free_camera_now(rt, renderer);
-#if defined(MHP3RD_DEBUG_MENU)
-        if (const char *mode = std::getenv("MHP3RD_DEVICE_TEST"); mode && std::string(mode) == "1") debug::frame(rt);
-#endif
         // The picture presented last: the frame as the free camera saw it.
         if (renderer.take_screenshot_request()) (void)ui::take_screenshot();
         // The HUD can be hidden and shown again on the held frame: it was
@@ -473,8 +469,6 @@ void present_frame(Runtime &rt) {
     game::control_context::refresh(game::GuestRam(rt.memory()));
     game::sound::trace(game::GuestRam(rt.memory()));
     game::combat::damage_frame(rt);
-    // Layered armor puts its wrappers in place here, between two frames.
-    game::layered::frame(rt);
     // The game's text, in the player's language when one is chosen: applied
     // once the game has loaded its text block, between two frames.
     text::frame(rt.memory(), [](std::size_t bytes) -> std::optional<text::Arena> {
