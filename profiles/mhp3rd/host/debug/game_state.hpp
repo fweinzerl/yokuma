@@ -7,7 +7,7 @@
 // game/game_data.hpp.
 //
 // Every address here was traced in the running game (NPJB-40001, the one
-// executable Yakumo supports); docs/DEBUG_MENU.md says how each was found.
+// executable yokuma supports); docs/DEBUG_MENU.md says how each was found.
 // Nothing here writes on its own: debug_tools.cpp calls these at the flip.
 //
 // Pure functions over a Ram, so the unit tests run them on a buffer.

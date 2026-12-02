@@ -460,7 +460,7 @@ void opaque_alpha_contracts(gpu::VulkanRenderer &renderer) {
     set_environment("MHP3RD_NO_OPAQUE_DRAWS", "1");
     gpu::VulkanRenderer reference;
     std::string reference_error;
-    const bool reference_ready = reference.initialize({"Yakumo opacity reference"}, reference_error);
+    const bool reference_ready = reference.initialize({"yokuma opacity reference"}, reference_error);
     if (rollback)
         set_environment("MHP3RD_NO_OPAQUE_DRAWS", rollback->c_str());
     else
@@ -1879,7 +1879,7 @@ void file_browser_boundary_contracts(gpu::VulkanRenderer &renderer, const std::f
     filter_pad_desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     filter_pad_desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
     filter_pad_desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
-    filter_pad_desc.name = "Yakumo public browser test gamepad";
+    filter_pad_desc.name = "yokuma public browser test gamepad";
     const auto filter_pad_id = SDL_AttachVirtualJoystick(&filter_pad_desc);
     auto *filter_pad = filter_pad_id ? SDL_OpenGamepad(filter_pad_id) : nullptr;
     expect(filter_pad != nullptr, "browser shortcut fixture opens a real virtual SDL gamepad");
@@ -2908,7 +2908,7 @@ void virtual_gamepad_contracts(gpu::VulkanRenderer &renderer) {
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
     desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
-    desc.name = "Yakumo synthetic test gamepad";
+    desc.name = "yokuma synthetic test gamepad";
     const auto id = SDL_AttachVirtualJoystick(&desc);
     expect(id != 0, "synthetic SDL gamepad attaches");
     if (!id) return;
@@ -3040,7 +3040,7 @@ void virtual_gamepad_contracts(gpu::VulkanRenderer &renderer) {
     const auto file = input::devices::mappings_file();
     std::ifstream mappings(file);
     const std::string saved{std::istreambuf_iterator<char>(mappings), std::istreambuf_iterator<char>()};
-    expect(saved.find("a:b0") != std::string::npos && saved.find("Yakumo synthetic test gamepad") != std::string::npos,
+    expect(saved.find("a:b0") != std::string::npos && saved.find("yokuma synthetic test gamepad") != std::string::npos,
         "saved SDL mapping contains exact virtual device name and recorded bottom button");
     mappings.close(); // Windows needs readers closed before the mapping file is replaced.
     activate("Set Up This Controller Again");
@@ -3052,7 +3052,7 @@ void virtual_gamepad_contracts(gpu::VulkanRenderer &renderer) {
         "removing virtual controller layout clears saved mapping");
     std::ifstream removed(file);
     const std::string remaining{std::istreambuf_iterator<char>(removed), std::istreambuf_iterator<char>()};
-    expect(remaining.find("Yakumo synthetic test gamepad") == std::string::npos,
+    expect(remaining.find("yokuma synthetic test gamepad") == std::string::npos,
         "removed mapping no longer appears in sandbox database");
     removed.close();
     controller_frame(nullptr, true);
@@ -4112,7 +4112,7 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
     const std::string compat_text{std::istreambuf_iterator<char>(compat_text_input), std::istreambuf_iterator<char>()};
     // Custom row captions use DrawList::AddText rather than ImGui text logging.
     // The annotated ID is exercised by the mode changes above; log the real footer.
-    expect(compat_text.find("Changes apply after restarting Yakumo") != std::string::npos &&
+    expect(compat_text.find("Changes apply after restarting yokuma") != std::string::npos &&
             compat_text.find("May lower FPS or cause stuttering") != std::string::npos &&
             compat_text.find("Active now: " + active_compat) != std::string::npos,
         "real GPU compatibility row explains restart, performance cost and the active renderer mode");
@@ -4522,7 +4522,7 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
         for (const auto &entry : std::filesystem::directory_iterator(log_directory)) {
             std::ifstream input(entry.path());
             const std::string contents{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-            expect(contents.find("Yakumo ad hoc log") != std::string::npos &&
+            expect(contents.find("yokuma ad hoc log") != std::string::npos &&
                     contents.find("state: off") != std::string::npos &&
                     contents.find("Public synthetic diagnostic marker") != std::string::npos,
                 "network menu saves real diagnostics and buffered messages");
@@ -5129,7 +5129,7 @@ void input_script_contracts(
     expect(motion.x == 7 && motion.y == -3, "script mouse preserves exact relative counts");
     auto *pad = renderer.gamepad();
     expect(pad && SDL_GetGamepadID(pad) != competitor_id &&
-            std::string_view(SDL_GetGamepadName(pad)) == "Yakumo input script",
+            std::string_view(SDL_GetGamepadName(pad)) == "yokuma input script",
         "script controller takes priority over an already connected ordinary controller");
     if (competitor) {
         SDL_SetJoystickVirtualButton(competitor, SDL_GAMEPAD_BUTTON_SOUTH, true);
@@ -5292,8 +5292,8 @@ void gpu_compat_notice_contracts(gpu::VulkanRenderer &renderer, const std::files
         !ui::menu_over_game() && !ui::take_quit_request(), "notification does not open a modal menu or request quit");
     if (shown) {
         const std::string title = player.gpu_compat == settings::GpuCompat::Auto
-            ? "Yakumo: GPU Compatibility enabled automatically (Auto)"
-            : "Yakumo: GPU Compatibility enabled (On)";
+            ? "yokuma: GPU Compatibility enabled automatically (Auto)"
+            : "yokuma: GPU Compatibility enabled (On)";
         expect(text.find(title) != std::string::npos && text.find("May reduce performance") != std::string::npos &&
                 text.find("Video > GPU Compatibility") != std::string::npos,
             "notification displays the activation source, performance warning and the setting to review");
@@ -5517,7 +5517,7 @@ int run_contracts(int scripts) {
         set_environment("MHP3RD_FREE_CAMERA_HIDE_HUD", "0");
     }
     const auto sandbox = std::filesystem::temp_directory_path() /
-        ("yakumo-renderer-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ("yokuma-renderer-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(sandbox);
     install::set_game_directory(sandbox);
     set_environment("MHP3RD_FIND_CAMERA", "1");

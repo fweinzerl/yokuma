@@ -39,7 +39,7 @@ def main():
                     '-P', str(ROOT / 'profiles/mhp3rd/tools/embed_nids.cmake')],
                    check=True, timeout=30)
     subprocess.run(['cmake', f'-DSOURCE_DIR={ROOT}',
-                    f'-DOUTPUT={build / "profiles/mhp3rd/generated_version/yakumo_version.hpp"}',
+                    f'-DOUTPUT={build / "profiles/mhp3rd/generated_version/yokuma_version.hpp"}',
                     '-P', str(ROOT / 'profiles/mhp3rd/tools/write_version.cmake')],
                    check=True, timeout=30)
     database = json.loads((build / 'compile_commands.json').read_text())

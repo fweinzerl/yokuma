@@ -139,7 +139,7 @@ void history_contracts() {
 
 int main(int argc, char **argv) {
     const auto sandbox = std::filesystem::temp_directory_path() /
-        ("yakumo-perf-" + std::to_string(perf::Clock::now().time_since_epoch().count()));
+        ("yokuma-perf-" + std::to_string(perf::Clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(sandbox);
     install::set_game_directory(sandbox);
     if (argc > 1)

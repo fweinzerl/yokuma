@@ -522,7 +522,7 @@ void sysmem_contracts() {
 class PublicFiles {
 public:
     std::filesystem::path root = std::filesystem::temp_directory_path() /
-        ("yakumo-kernel-contract-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ("yokuma-kernel-contract-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     PublicFiles() { std::filesystem::create_directories(root / "ms"); }
     ~PublicFiles() {
         std::error_code ec;

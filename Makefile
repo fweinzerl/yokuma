@@ -46,7 +46,7 @@ help:
 	  'make coverage-tools  Install the pinned Python coverage collector' \
 	  'make python-coverage Run full Python suites with source/branch coverage' \
 	  'make project-coverage Collect reports and enforce 80% changed-line coverage' \
-	  'make app             Build Yakumo in an already configured APP_BUILD_DIR' \
+	  'make app             Build yokuma in an already configured APP_BUILD_DIR' \
 	  'Overrides: JOBS=2 BUILD_DIR=out/tests CMAKE_ARGS="..." CTEST_ARGS="..."'
 
 configure:
@@ -137,4 +137,4 @@ project-coverage:
 
 app:
 	@test -n "$(APP_BUILD_DIR)" || { printf '%s\n' 'Set APP_BUILD_DIR to an existing game build; see docs/BUILDING.md.' >&2; exit 1; }
-	$(CMAKE) --build "$(APP_BUILD_DIR)" --target Yakumo --parallel $(JOBS)
+	$(CMAKE) --build "$(APP_BUILD_DIR)" --target yokuma --parallel $(JOBS)

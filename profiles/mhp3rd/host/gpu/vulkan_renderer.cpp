@@ -739,7 +739,7 @@ struct VulkanRenderer::Impl {
     std::array<std::int32_t, 4> cutout_px{};
     // The picture used to go into content_rect, which moved it off the
     // cutout's side and left a bar there alone (#170). MHP3RD_PICTURE_BESIDE_CUTOUT=1,
-    // or on Android the property debug.yakumo.picture_beside_cutout=1, brings
+    // or on Android the property debug.yokuma.picture_beside_cutout=1, brings
     // that back for comparison.
     static bool picture_beside_cutout() {
         static const bool beside = [] {
@@ -1769,7 +1769,7 @@ struct VulkanRenderer::Impl {
 
     static bool scripted_pad(SDL_Gamepad *device) {
         const char *name = device != nullptr ? SDL_GetGamepadName(device) : nullptr;
-        return name != nullptr && std::strcmp(name, "Yakumo input script") == 0;
+        return name != nullptr && std::strcmp(name, "yokuma input script") == 0;
     }
 
     void use_gamepad(SDL_JoystickID id, SDL_Gamepad *device, const char *why) {
@@ -2199,7 +2199,7 @@ bool VulkanRenderer::initialize(const RendererConfig &config, std::string &error
     if (portability_enumeration) extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
 
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    application.pApplicationName = "Yakumo";
+    application.pApplicationName = "yokuma";
     application.apiVersion = VK_API_VERSION_1_1;
     VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &application;
@@ -2260,7 +2260,7 @@ bool VulkanRenderer::initialize(const RendererConfig &config, std::string &error
     if (const std::vector<std::string> missing =
             missing_requirements(impl.physical_device, impl.facts, kVertexBufferTotal);
         !missing.empty()) {
-        error = impl.facts.name + " (driver " + impl.facts.driver_version_text() + ") lacks what Yakumo needs:";
+        error = impl.facts.name + " (driver " + impl.facts.driver_version_text() + ") lacks what yokuma needs:";
         for (std::size_t i = 0; i < missing.size(); ++i) error += (i == 0u ? " " : "; ") + missing[i];
         return false;
     }
@@ -2820,7 +2820,7 @@ bool VulkanRenderer::initialize(const RendererConfig &config, std::string &error
         log_line(std::string("[gpu-selftest] ") + (passed ? "passed" : "FAILED") + " with the " + shader +
             " fragment shader in " + std::to_string(static_cast<int>(ms)) + " ms: " + detail);
         if (!passed)
-            impl.set_problem("The GPU drew Yakumo's start-up test picture wrong (" + detail +
+            impl.set_problem("The GPU drew yokuma's start-up test picture wrong (" + detail +
                 "), so the game's picture may be missing or wrong." +
                 (impl.gpu_compat_auto ? " Video > GPU compatibility On also leaves out robust buffer access, from the "
                                         "next start."

@@ -150,7 +150,7 @@ endif()
 # The build the in-game menu shows: `git describe` of the checkout, refreshed
 # on every build but rewritten only when it changes, so only the menu
 # recompiles after a commit.
-set(MHP3RD_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated_version/yakumo_version.hpp")
+set(MHP3RD_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated_version/yokuma_version.hpp")
 add_custom_target(mhp3rd_version
     COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DOUTPUT=${MHP3RD_VERSION_HEADER}
             -P "${MHP3RD_PROFILE_DIR}/tools/write_version.cmake"
@@ -241,7 +241,7 @@ set_source_files_properties(third_party/tiny_aes/aes.c PROPERTIES LANGUAGE CXX)
 
 # The recompiled game code gets a target of its own. It needs only the
 # psprecomp headers, so definitions and include paths the host adds to
-# Yakumo (a renderer switch, a new library's headers) do not change its
+# yokuma (a renderer switch, a new library's headers) do not change its
 # compile commands and rebuild all of it. Its objects still link straight into
 # the executable, which exports their symbols to the overlay libraries.
 add_library(mhp3rd_generated OBJECT ${MHP3RD_GENERATED})
@@ -255,34 +255,34 @@ set(MHP3RD_PROGRAM_SOURCES
     ${MHP3RD_HOST_SOURCES}
     ${MHP3RD_RENDERER_SOURCES}
     $<TARGET_OBJECTS:mhp3rd_generated>)
-add_executable(Yakumo ${MHP3RD_PROGRAM_SOURCES})
+add_executable(yokuma ${MHP3RD_PROGRAM_SOURCES})
 if(MHP3RD_RENDERER)
-    add_dependencies(Yakumo mhp3rd_shaders mhp3rd_version)
+    add_dependencies(yokuma mhp3rd_shaders mhp3rd_version)
     # The sink opens its own SDL audio subsystem, so it only needs SDL to exist.
-    target_compile_definitions(Yakumo PRIVATE MHP3RD_HAS_RENDERER=1 MHP3RD_HAS_SDL_AUDIO=1 MHP3RD_HAS_SDL=1)
-    target_include_directories(Yakumo PRIVATE
+    target_compile_definitions(yokuma PRIVATE MHP3RD_HAS_RENDERER=1 MHP3RD_HAS_SDL_AUDIO=1 MHP3RD_HAS_SDL=1)
+    target_include_directories(yokuma PRIVATE
         "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders"
         "${CMAKE_CURRENT_BINARY_DIR}/generated_version"
         "${MHP3RD_PROFILE_DIR}/third_party/imgui")
-    target_link_libraries(Yakumo PRIVATE SDL3::SDL3 Vulkan::Vulkan)
+    target_link_libraries(yokuma PRIVATE SDL3::SDL3 Vulkan::Vulkan)
 endif()
 # The host only: the generated code never sees FFmpeg.
-mhp3rd_use_ffmpeg(Yakumo)
-target_include_directories(Yakumo PRIVATE
+mhp3rd_use_ffmpeg(yokuma)
+target_include_directories(yokuma PRIVATE
     "${MHP3RD_PROFILE_DIR}/host"
     "${MHP3RD_PROFILE_DIR}/third_party"
     "${MHP3RD_PROFILE_DIR}/generated")
-target_link_libraries(Yakumo PRIVATE psprecomp_core ${CMAKE_DL_LIBS})
+target_link_libraries(yokuma PRIVATE psprecomp_core ${CMAKE_DL_LIBS})
 if(WIN32)
     # The ad hoc client's and server's sockets, and the list of interfaces;
     # CommandLineToArgvW for the arguments as UTF-8.
-    target_link_libraries(Yakumo PRIVATE ws2_32 iphlpapi shell32)
+    target_link_libraries(yokuma PRIVATE ws2_32 iphlpapi shell32)
 endif()
 find_package(Threads REQUIRED)
-target_link_libraries(Yakumo PRIVATE Threads::Threads)
+target_link_libraries(yokuma PRIVATE Threads::Threads)
 # The overlay libraries resolve psprecomp and runtime symbols against the
 # executable that loads them, so it has to export them.
-set_target_properties(Yakumo PROPERTIES
+set_target_properties(yokuma PROPERTIES
     ENABLE_EXPORTS TRUE
     WINDOWS_EXPORT_ALL_SYMBOLS TRUE)
 # Only main.cpp needs the camera helper's unit; keeping it off the target keeps
@@ -292,7 +292,7 @@ if(MHP3RD_CAMERA_HELPER_UNIT)
         MHP3RD_CAMERA_HELPER_UNIT=${MHP3RD_CAMERA_HELPER_UNIT})
 endif()
 if(MHP3RD_HUD_INC)
-    target_compile_definitions(Yakumo PRIVATE
+    target_compile_definitions(yokuma PRIVATE
         "MHP3RD_HUD_FUNCTIONS_INC=\"${MHP3RD_HUD_INC}\"")
 endif()
 # The NID table is compiled in, so the program reads nothing from the checkout
@@ -305,10 +305,10 @@ add_custom_command(
             -P "${MHP3RD_PROFILE_DIR}/tools/embed_nids.cmake"
     DEPENDS "${MHP3RD_NIDS_CSV}" "${MHP3RD_PROFILE_DIR}/tools/embed_nids.cmake"
     COMMENT "Embedding the NID table")
-target_sources(Yakumo PRIVATE "${MHP3RD_NIDS_INC}")
-target_include_directories(Yakumo PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated_nids")
+target_sources(yokuma PRIVATE "${MHP3RD_NIDS_INC}")
+target_include_directories(yokuma PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated_nids")
 
-set_target_properties(Yakumo PROPERTIES
+set_target_properties(yokuma PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     JOB_POOL_COMPILE psprecomp_generated)
 
@@ -317,18 +317,18 @@ set_target_properties(Yakumo PROPERTIES
 # MHP3RD_DEBUG_MENU=1 is set at run time.
 option(MHP3RD_DEBUG_MENU "Compile the developer tools (Debug page)" ON)
 if(MHP3RD_DEBUG_MENU)
-    target_sources(Yakumo PRIVATE
+    target_sources(yokuma PRIVATE
         host/debug/debug_console.cpp
         host/debug/debug_tools.cpp
         host/debug/encounter.cpp
         host/debug/game_state.cpp
         host/debug/quest_start.cpp)
     if(MHP3RD_RENDERER)
-        target_sources(Yakumo PRIVATE host/ui/debug_screen.cpp)
+        target_sources(yokuma PRIVATE host/ui/debug_screen.cpp)
     endif()
-    target_compile_definitions(Yakumo PRIVATE MHP3RD_DEBUG_MENU=1)
+    target_compile_definitions(yokuma PRIVATE MHP3RD_DEBUG_MENU=1)
     if(MHP3RD_ENCOUNTER_HELPER_UNIT)
-        target_compile_definitions(Yakumo PRIVATE MHP3RD_ENCOUNTER_HELPER_UNIT=${MHP3RD_ENCOUNTER_HELPER_UNIT})
+        target_compile_definitions(yokuma PRIVATE MHP3RD_ENCOUNTER_HELPER_UNIT=${MHP3RD_ENCOUNTER_HELPER_UNIT})
     endif()
     message(STATUS "mhp3rd: developer tools compiled in (shown with MHP3RD_DEBUG_MENU=1)")
 
@@ -749,7 +749,7 @@ if(MSVC)
     get_property(mhp3rd_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS mhp3rd_targets)
         get_target_property(target_type ${target} TYPE)
-        if((target STREQUAL "Yakumo" OR target MATCHES "^mhp3rd_.*_tests$")
+        if((target STREQUAL "yokuma" OR target MATCHES "^mhp3rd_.*_tests$")
                 AND NOT target_type STREQUAL "UTILITY")
             target_compile_options(${target} PRIVATE /utf-8)
         endif()
@@ -759,9 +759,9 @@ endif()
 # Chained AOT calls nest native frames; give the guest-executing main thread
 # the same 64 MiB stack the Windows profiles use.
 if(MSVC)
-    target_link_options(Yakumo PRIVATE /STACK:67108864)
+    target_link_options(yokuma PRIVATE /STACK:67108864)
 elseif(APPLE)
-    target_link_options(Yakumo PRIVATE "LINKER:-stack_size,0x4000000")
+    target_link_options(yokuma PRIVATE "LINKER:-stack_size,0x4000000")
 endif()
 
 # Recompiled overlay corpora, produced by tools/add_overlay.py. Each directory
@@ -809,9 +809,9 @@ function(mhp3rd_add_overlay meta_path)
         # Both linkers want the host binary while linking the module: MSVC for
         # its import library, ld64 as the bundle loader. ELF leaves the host
         # symbols undefined and resolves them when the module is loaded.
-        target_link_libraries(${target} PRIVATE Yakumo)
+        target_link_libraries(${target} PRIVATE yokuma)
     else()
-        add_dependencies(${target} Yakumo)
+        add_dependencies(${target} yokuma)
     endif()
     if(MSVC)
         target_compile_definitions(${target} PRIVATE PSPRECOMP_IMPORT_HOST_SYMBOLS=1)

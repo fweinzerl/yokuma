@@ -121,8 +121,8 @@ def main():
                     str(output / 'test-results.xml')], env=environment, check=True)
     # Exercise public CLI contracts and flush zero counters for the complete
     # application/tool mappings. No game data or interactive window is needed.
-    cli_cases = [([str(BUILD / 'bin/Yakumo'), '--help'], 0),
-                 ([str(BUILD / 'bin/Yakumo'), '--not-a-yakumo-option'], 2),
+    cli_cases = [([str(BUILD / 'bin/yokuma'), '--help'], 0),
+                 ([str(BUILD / 'bin/yokuma'), '--not-a-yokuma-option'], 2),
                  ([str(BUILD / 'psp_analyze')], 2),
                  ([str(BUILD / 'psp_recomp')], 2),
                  ([str(BUILD / 'dump_function')], 2)]

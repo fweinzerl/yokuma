@@ -39,7 +39,7 @@
 #include "perf/frame_stats.hpp"
 #include "save_data/save_transfer.hpp"
 #include "settings/settings.hpp"
-#include "yakumo_version.hpp"
+#include "yokuma_version.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -237,7 +237,7 @@ bool Menu::frame() {
         return true;
     }
 
-    begin_panel("##menu", "Yakumo", paused_ ? "Paused" : "Running", true, &close_);
+    begin_panel("##menu", "yokuma", paused_ ? "Paused" : "Running", true, &close_);
 #if defined(MHP3RD_DEBUG_MENU)
     // The developer tools' page, in developer builds run with MHP3RD_DEBUG_MENU=1.
     const int tab_count = debug::enabled() ? 7 : 6;
@@ -570,7 +570,7 @@ void Menu::video() {
         RowOptions o = options_for("video.gpu_compat",
             "Helps with graphics problems on some GPU drivers. May lower FPS or cause stuttering by disabling "
             "renderer optimizations. Auto enables it only when the GPU self-test fails or a shader cannot be "
-            "created. Changes apply after restarting Yakumo. Active now: " +
+            "created. Changes apply after restarting yokuma. Active now: " +
                 renderer().gpu_compat_status() + ".");
         if (const int delta = choice_row("GPU Compatibility (restart required)", kCompat[current], o)) {
             s.gpu_compat = static_cast<settings::GpuCompat>(cycle(current, delta, 3));
@@ -579,7 +579,7 @@ void Menu::video() {
     }
     font_rows();
     section("Reset to Defaults:");
-    if (button_row("Restore Video Defaults", {false, {}, "Every setting on this page back to how Yakumo ships."})) {
+    if (button_row("Restore Video Defaults", {false, {}, "Every setting on this page back to how yokuma ships."})) {
         const settings::Settings &d = settings::defaults();
         const auto restore = [&](const char *key, auto &value, const auto &fallback) {
             if (settings::overridden_by(key) == nullptr) value = fallback;
@@ -1058,7 +1058,7 @@ void Menu::controls() {
     if (button_row("Restore Control Defaults",
             {false, {},
                 "Every gamepad, keyboard, mouse and name setting back to how "
-                "Yakumo ships, with the Default preset. Your own presets are kept."})) {
+                "yokuma ships, with the Default preset. Your own presets are kept."})) {
         const settings::Settings &d = settings::defaults();
         const auto restore = [&](const char *key, auto &value, const auto &fallback) {
             if (settings::overridden_by(key) == nullptr) value = fallback;
@@ -1576,7 +1576,7 @@ void Menu::qol() {
         }
     }
     section("Reset to Defaults:");
-    if (button_row("Restore QoL Defaults", {false, {}, "Every setting on this page back to how Yakumo ships."})) {
+    if (button_row("Restore QoL Defaults", {false, {}, "Every setting on this page back to how yokuma ships."})) {
         const settings::Settings &d = settings::defaults();
         const auto restore = [&](const char *key, auto &value, const auto &fallback) {
             if (settings::overridden_by(key) == nullptr) value = fallback;
@@ -1671,11 +1671,11 @@ void Menu::system() {
         settings::save();
     }
 
-    if (button_row("Quit Game", {false, {}, "Close Yakumo. Progress since your last save is lost."}, colors::kDanger))
+    if (button_row("Quit Game", {false, {}, "Close yokuma. Progress since your last save is lost."}, colors::kDanger))
         confirm_ = Confirm::Quit;
 
     section("Game Data:");
-    if (button_row("Open the Data Folder", {false, {}, "Show Yakumo's data folder in the file manager."})) {
+    if (button_row("Open the Data Folder", {false, {}, "Show yokuma's data folder in the file manager."})) {
         if (!SDL_OpenURL(folder_url(path_from_utf8(data_dir)).c_str()))
             std::cout << "[menu] cannot open " << data_dir << ": " << SDL_GetError() << "\n";
     }
@@ -1684,7 +1684,7 @@ void Menu::system() {
     save_rows();
 
     section("About:");
-    info_row("Yakumo", std::string(kYakumoVersion));
+    info_row("yokuma", std::string(kYokumaVersion));
     info_row("Game", std::string(install::kGameTitle) + " (" + install::kDiscIdDisplay + ")");
     info_row("Game folder", data_dir);
     if (!savedata::memory_stick().empty())
@@ -1805,7 +1805,7 @@ void draw_gpu_problem(const std::string &problem) {
     ImGui::TextUnformatted("Graphics problem");
     ImGui::TextUnformatted(problem.c_str());
     ImGui::TextUnformatted("Please open the menu, choose System > Save the log..., and send the log to "
-                           "github.com/TeamGDB/Yakumo/issues/169. Video > GPU compatibility may help. This note "
+                           "Video > GPU compatibility may help. This note "
                            "closes when the menu opens.");
     ImGui::PopTextWrapPos();
     ImGui::End();
@@ -1936,8 +1936,8 @@ void draw_gpu_compat_notice(const GpuCompatNotice &notice) {
             ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(notice.activation == settings::GpuCompat::Auto
-            ? "Yakumo: GPU Compatibility enabled automatically (Auto)"
-            : "Yakumo: GPU Compatibility enabled (On)");
+            ? "yokuma: GPU Compatibility enabled automatically (Auto)"
+            : "yokuma: GPU Compatibility enabled (On)");
     ImGui::TextUnformatted("May reduce performance. Review this setting in Video > GPU Compatibility.");
     ImGui::PopTextWrapPos();
     ImGui::End();

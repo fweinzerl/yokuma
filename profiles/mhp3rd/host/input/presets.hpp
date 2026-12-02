@@ -10,7 +10,7 @@
 #include <vector>
 
 // Control presets (#165): whole layouts for the keyboard and mouse and for
-// gamepads, every action included. A few ship with Yakumo and cannot be
+// gamepads, every action included. A few ship with yokuma and cannot be
 // changed; the player's own are kept in settings.ini by name. Nothing here
 // needs SDL.
 namespace mhp3rd::input {

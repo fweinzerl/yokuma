@@ -106,8 +106,8 @@ std::uint64_t configured_max_dispatches() {
     return static_cast<std::uint64_t>(parsed);
 }
 
-constexpr const char *kUsage = "usage: Yakumo [game_dir]\n"
-                               "       Yakumo --adhoc-server [port]\n"
+constexpr const char *kUsage = "usage: yokuma [game_dir]\n"
+                               "       yokuma --adhoc-server [port]\n"
                                "  game_dir        the prepared game: EBOOT.ELF, disc.iso and ms0/ (default: MHP3RD_GAME_DIR);\n"
                                "                  settings, caches and logs are kept there too\n"
                                "  --adhoc-server  run only the ad hoc server that Network > Host a session\n"
@@ -148,7 +148,7 @@ int run_adhoc_server(int argc, char **argv) {
     if (argc > 2) {
         const unsigned long port = std::strtoul(argv[2], nullptr, 10);
         if (port < 1024u || port > 65534u) {
-            std::cerr << "Yakumo: --adhoc-server takes a port from 1024 to 65534\n";
+            std::cerr << "yokuma: --adhoc-server takes a port from 1024 to 65534\n";
             return 2;
         }
         config.adhocctl_port = static_cast<std::uint16_t>(port);
@@ -159,7 +159,7 @@ int run_adhoc_server(int argc, char **argv) {
         return 1;
     }
     std::string name = local_host_name();
-    if (name.empty()) name = "Yakumo server";
+    if (name.empty()) name = "yokuma server";
     Discovery::get().start_announcing(config.adhocctl_port, [&server, name] {
         Announcement info;
         info.name = name;
@@ -237,7 +237,7 @@ int main(int argc, char **argv) {
             (void)mhp3rd::camera::prepare_game_camera(runtime, &psprecomp::MHP3RD_CAMERA_HELPER_UNIT);
 #endif
 
-        std::cout << "Yakumo PSP bootstrap\n"
+        std::cout << "yokuma PSP bootstrap\n"
                   << "Executable: " << mhp3rd::path_to_utf8(executable) << "\n"
                   << "SHA-256:    " << sha256 << "\n"
                   << "Disc image: " << (paths.disc_image.empty() ? "<none>" : mhp3rd::path_to_utf8(paths.disc_image))

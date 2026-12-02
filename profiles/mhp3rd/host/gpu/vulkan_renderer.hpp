@@ -83,7 +83,7 @@ struct CameraReading {
 };
 
 struct RendererConfig {
-    std::string title{"Yakumo"};
+    std::string title{"yokuma"};
 };
 
 // Vulkan backend for the GE. Draw calls are rendered into an offscreen target

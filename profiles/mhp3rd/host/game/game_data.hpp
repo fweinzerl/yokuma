@@ -6,7 +6,7 @@
 // page (equipment_models.hpp) both read these; everything here only reads.
 //
 // Every address was traced in the running game (NPJB-40001, the one executable
-// Yakumo supports); docs/DEBUG_MENU.md and docs/EQUIPMENT_MODS.md say how.
+// yokuma supports); docs/DEBUG_MENU.md and docs/EQUIPMENT_MODS.md say how.
 //
 // Pure functions over a Ram, so the unit tests run them on a buffer.
 

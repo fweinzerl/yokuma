@@ -16,7 +16,7 @@ class Runtime;
 //
 // How the game's 2D draws were told apart, traced with MHP3RD_TRACE_HUD and
 // MHP3RD_TRACE_SPRITES in the village, the Guild Hall and a quest
-// (NPJB-40001, the one executable Yakumo supports):
+// (NPJB-40001, the one executable yokuma supports):
 //
 // - Every 2D element is a packet of GE commands the game files into its
 //   display list's ordering table with 0x08876874 (a0 the list object, a1

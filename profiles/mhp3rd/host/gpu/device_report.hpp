@@ -40,7 +40,7 @@ struct DeviceFacts {
 
 [[nodiscard]] DeviceFacts read_device_facts(VkPhysicalDevice device);
 
-// One line to the log (stdout, which the Android app writes to yakumo.log)
+// One line to the log (stdout, which the Android app writes to yokuma.log)
 // and, on Android, to logcat as well.
 void log_line(const std::string &line);
 

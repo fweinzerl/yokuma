@@ -335,7 +335,7 @@ void test_data_folders(const fs::path &root, const fs::path &data_dir) {
 int main() {
     try {
         const Scratch scratch;
-        const fs::path data_dir = scratch.root / "Yakumo" / "MHP3rd";
+        const fs::path data_dir = scratch.root / "yokuma" / "MHP3rd";
         fs::create_directories(data_dir);
         mhp3rd::install::set_game_directory(data_dir);
         // Variables that would override what the test writes to settings.ini.
