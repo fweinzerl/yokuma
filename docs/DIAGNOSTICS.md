@@ -72,6 +72,17 @@ Variables for tracing, testing and measuring. None of them is needed to play.
 | `PSPRECOMP_MAX_DISPATCHES` | Stop after this many dispatches |
 | `PSPRECOMP_HLE_HISTOGRAM=1` | Print import call counts on exit |
 
+## Scenarios
+
+A scenario is a save, the controller reads and the camera per flip. `make record SCENARIO=dir` plays with a window and records until it is closed; `make replay SCENARIO=dir` replays it headless in emulated time and fails if it hangs or installs other overlays than recorded. The directory's parent holds the `settings.ini` the runs use. Scenarios contain saves and stay outside the repository.
+
+| Variable | Effect |
+| --- | --- |
+| `MHP3RD_PAD_RECORD=file`, `MHP3RD_PAD_REPLAY=file` | Record every controller read, or feed them back by read number and stop after the last; `MHP3RD_PAD_REPLAY_READS=N` stops after N |
+| `MHP3RD_CAMERA_RECORD=file`, `MHP3RD_CAMERA_REPLAY=file` | Record the camera input per flip, or replay it; live camera input is ignored while replaying |
+| `MHP3RD_INSTANT_CPU=1` | Guest code costs no emulated time; the clock moves only while the game waits, so frame counts do not depend on which code runs |
+| `MHP3RD_RTC_US=N` | Start the guest's wall clock at N microseconds since 1970 |
+
 ## Performance statistics
 
 | Field | Meaning |

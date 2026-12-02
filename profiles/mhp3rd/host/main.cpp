@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
         mhp3rd::adhoc_shutdown();
         const std::string &reason = runtime.stop_reason();
         if (reason == mhp3rd::kStopQuitFromMenu || reason == mhp3rd::kStopWindowClosed ||
-            reason == mhp3rd::kStopGameExited) {
+            reason == mhp3rd::kStopGameExited || reason == mhp3rd::kStopPadReplayComplete) {
             std::cout << "Stopped: " << reason << "\n";
             return 0;
         }

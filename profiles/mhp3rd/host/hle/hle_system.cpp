@@ -8,6 +8,7 @@
 #include "psprecomp/common.hpp"
 
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -19,6 +20,15 @@ namespace {
 // Epoch the virtual PSP clock starts at, so guest wall time advances with it.
 std::uint64_t boot_unix_us() {
     static const std::uint64_t value = [] {
+        // MHP3RD_RTC_US fixes the epoch, so scenario replays see the same date on every run.
+        if (const char *fixed = std::getenv("MHP3RD_RTC_US")) {
+            std::uint64_t epoch = 0u;
+            const char *end = fixed + std::strlen(fixed);
+            const auto parsed = std::from_chars(fixed, end, epoch);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+                throw psprecomp::Error(std::string("MHP3RD_RTC_US: not a number: ") + fixed);
+            return epoch;
+        }
         return static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch())
                 .count());

@@ -9,7 +9,7 @@ BIN := $(BUILD_DIR)/bin/yokuma
 # The four renderer UI variants repeat the default one and take most of the test time.
 UI_VARIANTS := renderer_ui_(compat|legacy|opaque_legacy|checked)
 
-.PHONY: help configure game generate yokuma overlays run smoke test-quick test
+.PHONY: help configure game generate yokuma overlays run smoke record replay test-quick test
 
 help:
 	@printf '%s\n' \
@@ -20,9 +20,11 @@ help:
 	  'make overlays                    Recompile the 355 code overlays (resumable)' \
 	  'make run                         Play, with GAME_DIR as the game directory' \
 	  'make smoke                       40 s headless boot check' \
+	  'make record SCENARIO=dir         Play and record a scenario until the window closes' \
+	  'make replay SCENARIO=dir         Replay a scenario headless and check it' \
 	  'make test-quick                  Tests without the renderer UI variants' \
 	  'make test                        All tests' \
-	  'Overrides: BUILD_DIR JOBS GAME_DIR CMAKE_ARGS'
+	  'Overrides: BUILD_DIR JOBS GAME_DIR CMAKE_ARGS SCENARIO'
 
 configure:
 	cmake -S . -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_PROFILE=mhp3rd -DMHP3RD_RENDERER_TESTS=ON $(CMAKE_ARGS)
@@ -47,6 +49,9 @@ smoke:
 	-MHP3RD_NO_RENDER=1 MHP3RD_NO_AUDIO=1 timeout 40 $(BIN) $(GAME_DIR) > $(BUILD_DIR)/smoke.log 2>&1
 	@grep -q 'installed demo_task' $(BUILD_DIR)/smoke.log || { tail -20 $(BUILD_DIR)/smoke.log; echo 'ERROR: smoke: demo_task overlay not installed, see $(BUILD_DIR)/smoke.log' >&2; exit 1; }
 	@echo 'smoke: booted to demo_task'
+
+record replay:
+	BIN=$(BIN) GAME_DIR=$(GAME_DIR) python3 profiles/mhp3rd/scripts/scenario.py $@ "$(SCENARIO)"
 
 test-quick:
 	cmake --build $(BUILD_DIR) --target psprecomp_test_binaries -j $(JOBS)

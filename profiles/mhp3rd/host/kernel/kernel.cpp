@@ -661,7 +661,9 @@ std::string Kernel::describe_threads() const {
 
 void Kernel::on_starvation(AllegrexContext &ctx) {
     if (interrupt_active_ || current_thread() == nullptr) return;
-    advance_clock(now_us_ + kStarvationQuantumUs);
+    // MHP3RD_INSTANT_CPU: guest code costs no emulated time, so frame counts no longer depend on which code runs
+    static const bool instant = std::getenv("MHP3RD_INSTANT_CPU") != nullptr;
+    if (!instant) advance_clock(now_us_ + kStarvationQuantumUs);
     process_timers();
     if (interrupts_enabled_ && !pending_interrupts_.empty()) {
         interrupted_context_ = ctx;

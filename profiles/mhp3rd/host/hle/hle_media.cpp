@@ -46,9 +46,11 @@
 #include <cstring>
 #include <array>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -453,6 +455,9 @@ void present_frame(Runtime &rt) {
 #endif
 #if defined(MHP3RD_HAS_RENDERER)
     if (!media().renderer || !media().renderer->available()) {
+        // The camera follows its replay without a window too, so a run without rendering plays the same game.
+        camera::game_camera_frame(rt);
+        camera::advance(0.0f, camera::game_camera_degrees_per_second());
         perf::end_frame(kernel().now_us());
         return;
     }
@@ -584,6 +589,69 @@ void present_frame(Runtime &rt) {
 #endif
 }
 
+// MHP3RD_PAD_RECORD=FILE keeps every controller read the game makes and writes them as JSON at exit,
+// MHP3RD_PAD_REPLAY=FILE feeds them back by read number and stops the run after the last one: a replay then
+// depends on emulated time only, not on how fast the host runs. Format: {"reads": N, "changes": [[read, buttons,
+// lx, ly, rx, ry], ...]}, one entry whenever the pad differs from the read before.
+struct PadSample {
+    std::uint32_t read, buttons, lx, ly, rx, ry;
+};
+
+struct PadTape {
+    std::vector<PadSample> changes;
+    std::uint32_t reads = 0u, total = 0u, next = 0u;
+    std::string record_path;
+    bool replay = false;
+};
+
+PadTape &pad_tape() {
+    // Never destroyed: the exit handler that writes the recording runs after static destructors.
+    static PadTape &tape = *[] {
+        auto *p = new PadTape;
+        PadTape &t = *p;
+        if (const char *path = std::getenv("MHP3RD_PAD_REPLAY")) {
+            std::ifstream in(path);
+            if (!in) throw psprecomp::Error(std::string("pad replay: cannot read ") + path);
+            std::vector<std::uint32_t> numbers;
+            for (std::string token; in >> token;) {
+                for (char &c : token)
+                    if (c < '0' || c > '9') c = ' ';
+                std::istringstream digits(token);
+                for (std::uint32_t n; digits >> n;) numbers.push_back(n);
+            }
+            if (numbers.empty() || (numbers.size() - 1u) % 6u)
+                throw psprecomp::Error(std::string("pad replay: malformed ") + path);
+            t.total = numbers[0];
+            for (std::size_t i = 1; i < numbers.size(); i += 6)
+                t.changes.push_back({numbers[i], numbers[i + 1], numbers[i + 2], numbers[i + 3], numbers[i + 4],
+                    numbers[i + 5]});
+            t.replay = true;
+            // MHP3RD_PAD_REPLAY_READS=N stops after N reads already, for runs that only need the start
+            if (const char *limit = std::getenv("MHP3RD_PAD_REPLAY_READS"))
+                t.total = std::min(t.total, static_cast<std::uint32_t>(std::stoul(limit)));
+            std::atexit([] { std::cout << "[pad] replay reached read " << pad_tape().reads << "\n"; });
+            std::cout << "[pad] replaying " << t.total << " reads from " << path << "\n";
+        }
+        if (const char *path = std::getenv("MHP3RD_PAD_RECORD")) {
+            t.record_path = path;
+            std::atexit([] {
+                const PadTape &t = pad_tape();
+                std::ofstream out(t.record_path);
+                out << "{\"reads\": " << t.reads << ", \"changes\": [";
+                for (std::size_t i = 0; i < t.changes.size(); ++i) {
+                    const PadSample &c = t.changes[i];
+                    out << (i ? ",\n " : "\n ") << "[" << c.read << ", " << c.buttons << ", " << c.lx << ", " << c.ly
+                        << ", " << c.rx << ", " << c.ry << "]";
+                }
+                out << "]}\n";
+                std::cout << "[pad] recorded " << t.reads << " reads to " << t.record_path << "\n";
+            });
+        }
+        return p;
+    }();
+    return tape;
+}
+
 void register_display_ctrl(HleRegistrar &hle) {
     hle.add("sceDisplay", "sceDisplaySetMode", [](Runtime &, AllegrexContext &ctx) {
         media().display.mode = arg(ctx, 0);
@@ -646,6 +714,24 @@ void register_display_ctrl(HleRegistrar &hle) {
             analog_x = analog_y = right_x = right_y = 0x80u;
         }
 #endif
+        PadTape &tape = pad_tape();
+        if (tape.replay) {
+            if (tape.reads == tape.total) rt.stop(kStopPadReplayComplete);
+            while (tape.next < tape.changes.size() && tape.changes[tape.next].read <= tape.reads) ++tape.next;
+            const PadSample s = tape.next ? tape.changes[tape.next - 1u] : PadSample{0u, 0u, 0x80u, 0x80u, 0x80u, 0x80u};
+            buttons = s.buttons;
+            analog_x = static_cast<std::uint8_t>(s.lx);
+            analog_y = static_cast<std::uint8_t>(s.ly);
+            right_x = static_cast<std::uint8_t>(s.rx);
+            right_y = static_cast<std::uint8_t>(s.ry);
+        } else if (!tape.record_path.empty()) {
+            const PadSample s{tape.reads, buttons, analog_x, analog_y, right_x, right_y};
+            const PadSample &last =
+                tape.changes.empty() ? PadSample{0u, 0u, 0x80u, 0x80u, 0x80u, 0x80u} : tape.changes.back();
+            if (s.buttons != last.buttons || s.lx != last.lx || s.ly != last.ly || s.rx != last.rx || s.ry != last.ry)
+                tape.changes.push_back(s);
+        }
+        ++tape.reads;
         {
             static const bool trace_reads = std::getenv("MHP3RD_TRACE_PAD_READS") != nullptr;
             if (trace_reads)

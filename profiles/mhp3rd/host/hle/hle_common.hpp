@@ -19,6 +19,7 @@ namespace mhp3rd {
 inline constexpr const char *kStopQuitFromMenu = "quit from the menu";
 inline constexpr const char *kStopWindowClosed = "window closed";
 inline constexpr const char *kStopGameExited = "guest called sceKernelExitGame";
+inline constexpr const char *kStopPadReplayComplete = "pad replay complete";
 
 using HleFunction = std::function<void(Runtime &, AllegrexContext &)>;
 
