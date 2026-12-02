@@ -23,10 +23,15 @@ Early. The game runs as it does in Yakumo, from recompiled original code; the na
 
 ## Getting started
 
-1. Prepare the game directory from the disc image and the decrypted executable: `profiles/mhp3rd/scripts/prepare_game.sh image.iso EBOOT.ELF`. It holds `EBOOT.ELF`, `disc.iso` and `ms0/`; settings, caches and logs are kept there too.
-2. Generate the recompiled code with `profiles/mhp3rd/scripts/generate.sh`, then configure and build `Yakumo` (see [`docs/BUILDING.md`](docs/BUILDING.md)).
-3. Recompile the code overlays with `profiles/mhp3rd/scripts/build_overlays.sh`.
-4. Run `out/mhp3rd/bin/Yakumo <game_dir>`, or set `MHP3RD_GAME_DIR`.
+`make help` lists every command; [`docs/BUILDING.md`](docs/BUILDING.md) has the prerequisites.
+
+1. `make configure`
+2. `make game ISO=image.iso ELF=EBOOT.ELF` prepares the game directory `profiles/mhp3rd/game` (`EBOOT.ELF`, `disc.iso`, `ms0/`; settings, caches and logs are kept there too).
+3. `make generate`, then `make yokuma`
+4. `make overlays` (the longest step, resumable)
+5. `make run`, or `out/mhp3rd/bin/yokuma <game_dir>`
+
+Settings: [`docs/SETTINGS.md`](docs/SETTINGS.md).
 
 An HD texture pack goes into `<game_dir>/textures/NPJB40001/`.
 
