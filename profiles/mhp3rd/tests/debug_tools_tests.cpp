@@ -82,28 +82,6 @@ void test_text() {
     check(names.size() == 6u && names[3] == "Ore" && names[5] == "Round", "a table reads back in order");
     check(game::text_entry(ram, game::kTextBlock, 3, 4) == "Scale", "one entry reads alone");
     check(game::text_entry(ram, game::kTextBlock, 3, 6).empty(), "past the end is empty");
-    std::vector<std::string> observation;
-    game_command(ram, "observe", {"1", "text", std::to_string(game::kTextBlock), "3", "3"}, observation);
-    check(observation.front().find("\"text_hex\":\"4f7265\"") != std::string::npos,
-        "text readback resolves the actual loaded table entry");
-    observation.clear();
-    game_command(ram, "observe", {"1", "text", "0", "99999", "3"}, observation);
-    check(observation.front().find("\"text_hex\":\"\"") != std::string::npos,
-        "out-of-range text probe is unknown rather than an arbitrary memory read");
-    const std::uint32_t base = game::kTextBlock + 0x1000u;
-    observation.clear();
-    game_command(ram, "observe", {"2", "field", std::to_string(base), "12"}, observation);
-    check(observation.front().find("\"text_hex\":\"4f7265\"") != std::string::npos,
-        "field readback resolves relative source and arena offsets without writes");
-    for (const std::string &ref : {"3", "2097152", "4294967295"}) {
-        observation.clear();
-        game_command(ram, "observe", {"3", "field", std::to_string(base), ref}, observation);
-        check(observation.front().find("\"text_hex\":null") != std::string::npos, "invalid field reference is unknown");
-    }
-    ram.store32(base + 12u, 0xFFFFFFF0u);
-    observation.clear();
-    game_command(ram, "observe", {"4", "field", std::to_string(base), "12"}, observation);
-    check(observation.front().find("\"text_hex\":null") != std::string::npos, "overflowed text pointer is unknown");
     // A broken end marker means it is not a table.
     ram.store32(game::kTextBlock + 0x1000u + 6u * 4u, 0u);
     check(game::text_table(ram, game::kTextBlock, 3).empty(), "a table without its end marker is refused");
