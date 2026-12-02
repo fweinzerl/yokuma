@@ -130,7 +130,6 @@ if(MHP3RD_RENDERER)
             host/ui/save_screen.cpp
             host/ui/text_input.cpp
             host/ui/hud_editor.cpp
-            host/ui/texture_pack_screen.cpp
             host/ui/widgets.cpp
             third_party/imgui/imgui.cpp
             third_party/imgui/imgui_draw.cpp
@@ -187,7 +186,6 @@ set(MHP3RD_HOST_SOURCES
     host/input/presets.cpp
     host/input/gamepad_mapping.cpp
     host/gpu/texture_pack.cpp
-    host/gpu/texture_pack_import.cpp
     host/gpu/screenshot.cpp
     host/perf/frame_stats.cpp
     host/perf/perf_overlay.cpp
@@ -524,7 +522,6 @@ add_executable(mhp3rd_texture_pack_tests
     tests/texture_pack_tests.cpp
     host/gpu/texture_decode.cpp
     host/gpu/texture_pack.cpp
-    host/gpu/texture_pack_import.cpp
     host/platform/utf8_path.cpp)
 target_include_directories(mhp3rd_texture_pack_tests PRIVATE
     "${MHP3RD_PROFILE_DIR}/host"
@@ -740,7 +737,6 @@ add_executable(mhp3rd_path_tests
     host/fonts/game_font.cpp
     host/gpu/screenshot.cpp
     host/gpu/texture_pack.cpp
-    host/gpu/texture_pack_import.cpp
     host/input/bindings.cpp
     host/input/chords.cpp
     host/input/presets.cpp

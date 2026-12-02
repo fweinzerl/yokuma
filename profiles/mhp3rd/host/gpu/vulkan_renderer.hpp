@@ -220,18 +220,8 @@ public:
     // For the menu: "Off", "Not installed", or how many textures the pack has
     // and how many of them are on the GPU.
     [[nodiscard]] std::string texture_pack_status() const;
-    // Opens the pack again from the next frame, e.g. after an import.
-    void reload_texture_pack();
-    // While held, no pack is open, so an import can move its folder; true
-    // from texture_pack_held() once the pack has been closed.
-    void hold_texture_pack(bool hold);
-    [[nodiscard]] bool texture_pack_held() const;
-    // The folder the pack is read from (texture_pack_import.hpp): the
-    // installed one, textures/<disc id> in the data directory, or the one the
-    // player uses in place or MHP3RD_TEXTURE_PACK names.
-    [[nodiscard]] std::string texture_pack_folder() const;
-    // textures/ in the data directory.
-    [[nodiscard]] static std::filesystem::path textures_root();
+    // textures/<disc id> in the game directory: where the pack is read from.
+    [[nodiscard]] static std::filesystem::path texture_pack_folder();
     void set_perf_overlay(bool visible);
 
     // The shape the game's 3D view should have, width over height: the

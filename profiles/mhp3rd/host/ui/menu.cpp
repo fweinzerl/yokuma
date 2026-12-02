@@ -14,7 +14,6 @@
 #include "ui/input_script.hpp"
 #include "ui/layer.hpp"
 #include "ui/save_screen.hpp"
-#include "ui/texture_pack_screen.hpp"
 #include "ui/text_input.hpp"
 #include "ui/hud_editor.hpp"
 #include "ui/combat_overlay.hpp"
@@ -186,9 +185,7 @@ private:
 
 std::string Menu::path() const {
     std::string child;
-    if ((tab_ == 0 || tab_ == 5) && texture_pack_screen_open())
-        child = texture_pack_screen_path();
-    else if (tab_ == 0 && font_list_open())
+    if (tab_ == 0 && font_list_open())
         child = "Fonts";
     else if (tab_ == 2)
         child = controllers_screen_path();
@@ -208,9 +205,7 @@ bool Menu::frame() {
         text_input_frame();
         return true;
     }
-    // A texture pack copy keeps the menu open until it ends.
-    texture_pack_import_tick();
-    if (layer.take_menu_toggle() && !texture_pack_import_busy()) return false;
+    if (layer.take_menu_toggle()) return false;
     bool back = layer.take_back();
     // The pad's back button closes the menu too, once nothing is being edited.
     const ImGuiKey cancel = layer.confirm_south() ? ImGuiKey_GamepadFaceRight : ImGuiKey_GamepadFaceDown;
@@ -222,7 +217,7 @@ bool Menu::frame() {
     const bool start = ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
     // Back closes the font list, or the save import and export, before it
     // closes the menu.
-    bool font_list_was_open = (texture_pack_screen_open() || (tab_ == 0 && font_list_open())) ||
+    bool font_list_was_open = (tab_ == 0 && font_list_open()) ||
         (tab_ == 2 && controllers_screen_open()) ||
         (tab_ == 5 && save_screen_open());
 #if defined(MHP3RD_DEBUG_MENU)
@@ -242,8 +237,7 @@ bool Menu::frame() {
         return true;
     }
 
-    begin_panel("##menu", "Yakumo", paused_ ? "Paused" : "Running", true, &close_,
-        texture_pack_import_busy());
+    begin_panel("##menu", "Yakumo", paused_ ? "Paused" : "Running", true, &close_);
 #if defined(MHP3RD_DEBUG_MENU)
     // The developer tools' page, in developer builds run with MHP3RD_DEBUG_MENU=1.
     const int tab_count = debug::enabled() ? 7 : 6;
@@ -253,15 +247,10 @@ bool Menu::frame() {
     // A page that is not there this run (Debug) gives way to the first.
     if (tab_ >= tab_count) tab_ = 0;
     const bool opening = first_frame_;
-    // A provider transfer owns the picker until it finishes; another page
-    // must not open a competing save/translation picker in the meantime.
-    const bool transfer = texture_pack_import_busy();
-    ImGui::BeginDisabled(transfer);
     int requested_tab = tab_;
     tab_bar(kTabs, tab_count, requested_tab);
-    ImGui::EndDisabled();
-    const bool switched = (!transfer && requested_tab != tab_) || first_frame_;
-    if (!transfer) tab_ = requested_tab;
+    const bool switched = requested_tab != tab_ || first_frame_;
+    tab_ = requested_tab;
     first_frame_ = false;
     const std::string current_path = path();
     if (current_path != kTabs[tab_]) {
@@ -339,7 +328,7 @@ bool Menu::frame() {
         const float width =
             std::min(available, ImGui::CalcTextSize(nested ? "Back" : "Close Menu").x + layer.font_size() * 2.0f);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + available - width);
-        if (big_button(label, width, false, transfer)) {
+        if (big_button(label, width, false)) {
             if (nested)
                 layer.request_back();
             else
@@ -371,7 +360,6 @@ bool Menu::frame() {
     } else if (!font_list_was_open && (((back || pad_back) && !was_editing_) || start)) {
         close_ = true;
     }
-    if (close_ && !quit_ && texture_pack_import_busy()) close_ = false;
     if (!confirm_dialog()) return false;
     was_editing_ = ImGui::IsAnyItemActive();
     return !close_;
@@ -379,7 +367,6 @@ bool Menu::frame() {
 
 void Menu::video() {
     if (font_list(back_)) return;
-    if (texture_pack_screen(back_)) return;
     settings::Settings &s = settings::current();
     section("Display Settings:");
     {
@@ -470,18 +457,15 @@ void Menu::video() {
     }
     {
         RowOptions o = options_for("video.texture_pack",
-            "Draws an HD texture pack in PPSSPP's format from textures/NPJB40001 in the data "
+            "Draws an HD texture pack in PPSSPP's format from textures/NPJB40001 in the game "
             "folder instead of the game's textures.");
         // The footer shows the note under the description: what is loaded,
         // or where the pack was looked for.
         if (o.note.empty()) {
             const std::string status = renderer().texture_pack_status();
-            o.note = status == "Not installed" ? "No pack in " + renderer().texture_pack_folder() : status;
-            // A pack used in place that has moved: its path is on the "Pack
-            // used from" row below; the footer has room for its name only.
-            if (status.rfind("Folder missing: ", 0) == 0)
-                o.note = "Pack folder missing: " +
-                    install::path_to_utf8(install::path_from_utf8(status.substr(16)).filename());
+            o.note = status == "Not installed"
+                ? "No pack in " + install::path_to_utf8(gpu::VulkanRenderer::texture_pack_folder())
+                : status;
         }
         if (choice_row("Texture Pack", s.texture_pack ? "On" : "Off", o)) {
             s.texture_pack = !s.texture_pack;
@@ -489,7 +473,6 @@ void Menu::video() {
             settings::save();
         }
     }
-    texture_pack_rows();
     section("Framerate and Timings:");
     {
         struct Mode {
@@ -1617,7 +1600,6 @@ void Menu::qol() {
 }
 
 void Menu::system() {
-    if (texture_pack_screen(back_)) return;
     if (save_screen(back_)) {
         if (take_restart_request()) {
             quit_ = true;
@@ -1697,7 +1679,6 @@ void Menu::system() {
         if (!SDL_OpenURL(folder_url(path_from_utf8(data_dir)).c_str()))
             std::cout << "[menu] cannot open " << data_dir << ": " << SDL_GetError() << "\n";
     }
-    texture_pack_data_rows();
 
     section("Saves:");
     save_rows();

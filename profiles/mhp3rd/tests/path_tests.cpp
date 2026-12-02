@@ -13,7 +13,6 @@
 #include "fonts/game_font.hpp"
 #include "gpu/screenshot.hpp"
 #include "gpu/texture_pack.hpp"
-#include "gpu/texture_pack_import.hpp"
 #include "install/user_data.hpp"
 #include "kernel/iso_image.hpp"
 #include "platform/utf8_path.hpp"
@@ -142,17 +141,10 @@ void test_settings(const fs::path &data_dir, const fs::path &pack_folder, const 
     entries["text.font"] = path_to_utf8(font);
     install::write_settings_file(data_dir, entries);
     check(settings::current().font == path_to_utf8(font), "a font path in settings.ini loads as UTF-8");
-    settings::current().texture_pack_folder = path_to_utf8(pack_folder);
     settings::save();
     const std::string saved = read(data_dir / install::kSettingsFile);
-    check(contains(saved, "video.texture_pack_folder=" + path_to_utf8(pack_folder)),
-        "a folder set in the menu is saved in UTF-8");
     check(contains(saved, "text.font=" + path_to_utf8(font)), "the font's path is saved as it was read");
     check(!fs::exists(data_dir / (std::string(install::kSettingsFile) + ".part")), "no partial settings file is left");
-
-    const auto location =
-        mhp3rd::gpu::texture_pack_location(data_dir / "textures", "NPJB40001", settings::current().texture_pack_folder);
-    check(location.folder == pack_folder, "a pack used in place is found from its setting");
 }
 
 void test_saves(const fs::path &root) {
@@ -211,22 +203,6 @@ void test_texture_pack(const fs::path &root, const fs::path &chosen) {
     check(gpu::TexturePack::inspect(chosen, "NPJB40001", info, error), "the pack reads (" + error + ")");
     check(std::find(info.files.begin(), info.files.end(), "ui/" + image) != info.files.end(),
         "the image textures.ini names keeps its name");
-
-    const gpu::TexturePackCheck checked = gpu::check_texture_pack(chosen, "NPJB40001");
-    check(checked.ok() && checked.missing == 0u, "the pack passes the import's checks (" + checked.problem + ")");
-    const fs::path textures = root / "textures";
-    gpu::TexturePackCopy copy;
-    copy.start(checked, textures);
-    copy.join();
-    check(copy.state() == gpu::TexturePackCopy::State::Done, "the pack is copied (" + copy.error() + ")");
-    fs::path backup;
-    const bool installed = copy.state() == gpu::TexturePackCopy::State::Done &&
-        gpu::install_staged_texture_pack(copy.staging(), textures, "NPJB40001",
-            gpu::texture_pack_backup_directory(textures, std::chrono::system_clock::now()), backup, error);
-    check(installed, "the copy is put in place (" + error + ")");
-    check(read(textures / "NPJB40001" / "ui" / path_from_utf8(image)) == "png", "the image arrives with its name");
-    const gpu::InstalledTexturePack summary = gpu::summarize_texture_pack(textures / "NPJB40001", "NPJB40001");
-    check(summary.exists && summary.problem.empty(), "the installed pack loads (" + summary.problem + ")");
 }
 
 // A font the system has, copied under the data directory; empty when none.
