@@ -99,7 +99,7 @@ Third-party source, binary dependencies, shader code and notices stay beside the
 | [Simple Icons](https://github.com/simple-icons/simple-icons) | Website: GitHub and Discord navigation icons | CC0-1.0 | Unmodified SVGs from commit `98820a4dc8c363ca72fa2c0d294ea4a0a9bba75d` in `site/assets/` |
 | [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk) | mhp3rd releases: fallback font for Japanese text | SIL Open Font License 1.1 | Downloaded by the release build, shipped in `fonts/`; not in the repository |
 
-Released builds carry these notices in `profiles/mhp3rd/packaging/THIRD_PARTY_NOTICES.md`, together with the license texts; [`RELEASING.md`](RELEASING.md) describes how they are built.
+Released builds carry these notices in `profiles/mhp3rd/packaging/THIRD_PARTY_NOTICES.md`, together with the license texts; `RELEASING.md` describes how they are built.
 
 ## Contribution rule
 
@@ -115,5 +115,5 @@ facts (`OpKill` and specialization constants) are used by the binary regression
 check. Arm's [Bifrost performance-counter documentation](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/mali-bifrost-family-performance-counters)
 explains why shader-dependent coverage can prevent an early depth/stencil
 update. This motivates testing a no-discard variant; actual device measurements
-and their limits belong in [COMPATIBILITY.md](COMPATIBILITY.md). Hardware counter
+and their limits belong in COMPATIBILITY.md. Hardware counter
 behavior is not inferred solely from a shader's source.

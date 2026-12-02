@@ -10,7 +10,7 @@
   departure contracts, initial-area/capacity/lifetime guards, valid and invalid
   model/actor/camera state, landing/relocation, stable readiness, deadlines,
   cancellation, network guard closure, cleanup and non-overlapping frame
-  collection. The private [combat benchmark](DEVICE_TESTING.md#barioth-encounter-performance)
+  collection. The private combat benchmark
   supplies separate real-game evidence. Public tests contain no game models,
   archives, saves or performance pass/fail thresholds.
 
@@ -24,7 +24,7 @@
 
 - **Editable PSP touch controls** (`mhp3rd_touch_tests`, `mhp3rd_settings_tests` and `mhp3rd_touch_ui_tests`) use synthetic placements and SDL fingers to check safe-area coordinates, relative size percentages across screen shapes/insets, click-versus-drag preservation, visibility, independent PSP/Action settings, combination insertion/removal and capacity, simultaneous button ownership, D-pad toggling and release, virtual R3 button/movement/camera bindings in Camera/D-Pad/Off modes and cancellation, and floating/fixed sticks. The UI mode also exercises both editors and retains a synthetic window capture in the printed temporary directory. These public tests require no game data. Actual Android touch hardware, haptics and gameplay remain separate manual checks.
 
-- **Automatic device suite** (`profiles/mhp3rd/tools/device_suite.py`) runs the ten standard pre-release categories against private copied game/save/language fixtures. [DEVICE_SUITE.md](DEVICE_SUITE.md) maps their independent state, file, pixel and PCM assertions and documents the single command. Its public Python regressions cover changed outcomes, bounded real synthetic child sessions, language/image restoration, paired ownership and cleanup, readback identity, timing calibration and reservation phase/history enforcement. Run them with `python3 -m unittest discover -s scripts/ci -p 'test_device*.py'`; the normal full Python suite includes them. Native debug/text tests reject invalid observed actor, scene, text and loader ranges, and verify original-language blocks without treating missing keys as runtime failure. These public synthetic contracts do not establish real-device gameplay coverage. Unsupported or unfinished device subchecks remain NOT TESTED.
+- **Automatic device suite** (`profiles/mhp3rd/tools/device_suite.py`) runs the ten standard pre-release categories against private copied game/save/language fixtures. DEVICE_SUITE.md maps their independent state, file, pixel and PCM assertions and documents the single command. Its public Python regressions cover changed outcomes, bounded real synthetic child sessions, language/image restoration, paired ownership and cleanup, readback identity, timing calibration and reservation phase/history enforcement. Run them with `python3 -m unittest discover -s scripts/ci -p 'test_device*.py'`; the normal full Python suite includes them. Native debug/text tests reject invalid observed actor, scene, text and loader ranges, and verify original-language blocks without treating missing keys as runtime failure. These public synthetic contracts do not establish real-device gameplay coverage. Unsupported or unfinished device subchecks remain NOT TESTED.
 
 - **Renderer and UI fixtures** (`mhp3rd_renderer_ui_tests` and its compatibility, legacy and checked variants) use public synthetic frames, guest memory and SDL virtual controllers. Tests select keyboard/gamepad input through SDL events, isolate scripted UI mouse coordinates from the desktop cursor, close mapping-file readers before replacing files on Windows, and configure both SDL and the executable's CRT environment so diagnostic flags reach the real host code. Menu text entry waits at most sixteen frames for queued input to be consumed between editing steps; disabling mouse interaction alone does not prevent cursor events from delaying ImGui's keyboard/text queue. The menu checks include returning from Layered Armor to QoL without closing the menu, changing the moved settings and editing the hunter name after gamepad navigation. Input-script, UI lifecycle and bounded texture-cache modes share this executable and have separate CTest timeouts. The live-input checks use explicit CRLF and LF bytes to verify complete lines, pending partial input, truncation and quitting on every platform. No game data is required.
 
@@ -42,7 +42,7 @@
 - **Guest PCM staging** (`mhp3rd_guest_pcm_tests`) checks stereo/mono decoding, signed sample extrema, exact-end mapped buffers and rejection of overflowing or unmapped requests before allocation. It needs no audio device or game data.
 - **Archive-tool security regressions** run with `python3 profiles/mhp3rd/tests/tool_security_tests.py` and in the desktop CI jobs. Synthetic ISO records and overlay names exercise traversal rejection, existing symlink escapes, malformed directory records and cycles, and overlay command argument handling; they use no game data.
 - **Framework tests** run with `ctest --test-dir out/framework` and need no game data.
-- **Python lint CI** (`Python lint (Ruff)` in `.github/workflows/tooling.yml`) runs pinned Ruff correctness checks on all first-party Python scripts, tools and tests without game data or native builds. It fails on findings and excludes vendored/generated sources, game directories, overlays and build outputs. The same local command is documented in [CONTRIBUTING.md](../CONTRIBUTING.md#python-tooling); Python formatting is not enforced.
+- **Python lint CI** (`Python lint (Ruff)` in `.github/workflows/tooling.yml`) runs pinned Ruff correctness checks on all first-party Python scripts, tools and tests without game data or native builds. It fails on findings and excludes vendored/generated sources, game directories, overlays and build outputs. The same local command is documented in CONTRIBUTING.md; Python formatting is not enforced.
 - **Unit-test CI** runs the framework and headless profile tests on standard GitHub-hosted Linux, macOS and Windows runners for pull requests, every pushed branch, and manual dispatch. The workflow in `.github/workflows/tests.yml` builds only `psprecomp_test_binaries` in Debug mode, then runs CTest with failure output and a per-test timeout. Failed jobs upload test logs and JUnit results when available. It uses no game data, generated game corpus, overlays or GPU. FFmpeg is disabled to avoid downloading and building application-only audio/video dependencies. The Vulkan descriptor-pool test is excluded from this renderer-disabled configuration. Android CI also cross-compiles the same targets with NDK 28.2 for `arm64-v8a` and `x86_64` at API 29 (Android 10). The x86_64 binaries run through ADB on a hardware-accelerated Android emulator, including the framework's synthetic code-generation checks. The runner deploys the shared C++ runtime, records each test's exit status and logs, applies a per-test timeout, and uploads diagnostics on failure. ARM64 is a compile check only. APK packaging, Java/JNI integration, Vulkan, gameplay and real Android devices still require separate testing, as does Steam Deck gameplay.
 - **CodeQL security analysis** is defined by `.github/workflows/codeql.yml` using advanced setup for Actions, C/C++, Java/Kotlin and Python, with the extended query suite and local as well as default remote input sources on standard GitHub-hosted runners. C/C++ uses no-build extraction, so it needs no game data, generated corpus or overlay rebuild. Java uses a manual `javac --release 11` compilation of Yakumo's Android wrapper with Android API 35 and the release-pinned SDL3 dependency. SDL Java classes are prepared before CodeQL initialization; the traced app compilation resolves them through its classpath. No native code, emulator, APK, game data or overlays are needed for Java analysis. Review results under *Security and quality → Code scanning*; a successful scan does not replace builds or gameplay tests. GitHub Code Quality is a separate product and remains disabled.
 - **Full application builds on every platform** — further work tracked in [#15](https://github.com/TeamGDB/Yakumo/issues/15). Unit-test CI does not build playable releases; release packaging remains a separate process.
@@ -75,7 +75,7 @@ inherit that environment. The coverage-policy path-escape test uses a real
 directory junction on Windows and a directory symlink on POSIX; Windows does not
 need administrator privileges or Developer Mode for this test.
 
-For suspected vulnerabilities, follow [SECURITY.md](../SECURITY.md) and report privately. Dependabot alerts and security updates cover supported dependency manifests; libraries downloaded by CMake or vendored in the profile still need separate version and advisory checks. Secret scanning and push protection are enabled for this public repository.
+For suspected vulnerabilities, follow SECURITY.md and report privately. Dependabot alerts and security updates cover supported dependency manifests; libraries downloaded by CMake or vendored in the profile still need separate version and advisory checks. Secret scanning and push protection are enabled for this public repository.
 
 ### Native C++ coverage
 
@@ -174,7 +174,7 @@ About fifteen minutes. It walks through every part of the game that currently wo
 
 Before you start, write down the commit you are testing: `git rev-parse --short HEAD`. A result is only useful with it.
 
-A released build is tested the same way. Note its version and which download it is (Flatpak or tarball) instead of the commit, start it through its launcher (`flatpak run io.github.teamgdb.Yakumo` or `./yakumo`, from a terminal to see the console), and start from a fresh data directory: for the Flatpak, move `~/.var/app/io.github.teamgdb.Yakumo` aside; for the tarball, `~/.local/share/Yakumo`. The first start then runs the setup from your disc image, which is part of the test. [`LINUX.md`](LINUX.md) says where a release keeps its saves.
+A released build is tested the same way. Note its version and which download it is (Flatpak or tarball) instead of the commit, start it through its launcher (`flatpak run io.github.teamgdb.Yakumo` or `./yakumo`, from a terminal to see the console), and start from a fresh data directory: for the Flatpak, move `~/.var/app/io.github.teamgdb.Yakumo` aside; for the tarball, `~/.local/share/Yakumo`. The first start then runs the setup from your disc image, which is part of the test. `LINUX.md` says where a release keeps its saves.
 
 | # | Step | Expected |
 | --- | --- | --- |
@@ -348,7 +348,7 @@ The renderer/HLE policy disables compaction while frame interpolation records
 skinning data, and re-enables it at the ordinary presentation rate.
 No private data or timing threshold is needed for these regressions.
 
-Use the [Barioth benchmark](DEVICE_TESTING.md#barioth-encounter-performance) for
+Use the Barioth benchmark for
 actual combat measurements. `MHP3RD_NO_SPARSE_VERTEX_DECODE=1` restores the old
 CPU path. For a separate continuous-scene diagnostic,
 `MHP3RD_PERF_ALTERNATE=sparse` alternates it each second; the `[perf]` line's
@@ -405,7 +405,7 @@ For the manual check use a throwaway data folder (`MHP3RD_DATA_DIR`, with a copy
 
 ## Reporting
 
-Open a **Test report** issue with the platform, hardware, commit and the steps you reached. If a result changes a cell in [the compatibility table](COMPATIBILITY.md), update the table in a pull request as well.
+Open a **Test report** issue with the platform, hardware, commit and the steps you reached. If a result changes a cell in the compatibility table, update the table in a pull request as well.
 
 Useful settings while testing — all described in [the profile README](../profiles/mhp3rd/README.md#configuration):
 
@@ -561,7 +561,7 @@ and `performance-overlay` scenarios and the
 Record image reviews separately from physical-input confirmation; a boot or
 headless test cannot certify these visual checks.
 
-[DEVICE_TESTING.md](DEVICE_TESTING.md) describes bounded copied-fixture scenarios
+DEVICE_TESTING.md describes bounded copied-fixture scenarios
 for local physical hosts, SSH, physical/emulated Android and optional Device
 Streaming. Use `make device-scenarios`, `make device-run` and the review CLI to
 reproduce bugs with the same expectations for humans and visual agents.

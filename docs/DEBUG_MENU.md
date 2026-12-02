@@ -97,7 +97,7 @@ overlay.
 
 ## The command file
 
-The automatic [device suite](DEVICE_SUITE.md) uses `observe REQUEST`,
+The automatic device suite uses `observe REQUEST`,
 `observe REQUEST perf`, `observe REQUEST text BASE TABLE INDEX` and
 `observe REQUEST field BASE REF` for structured read-only results. This channel
 requires a developer build and the exact `MHP3RD_DEVICE_TEST=1` gate; it does not
@@ -256,7 +256,7 @@ returned to the village with an empty monster table and unchanged save files.
 The preset does not call these destructors directly.
 
 For repeated fixed-tick measurements and baseline/candidate comparisons, use
-the [one-command private benchmark](DEVICE_TESTING.md#barioth-encounter-performance).
+the one-command private benchmark.
 
 ## What the game keeps where
 

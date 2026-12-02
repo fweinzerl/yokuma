@@ -26,7 +26,7 @@ Not done yet:
 - **Infrastructure networking** (`sceHttp`, `sceNetInet`): the game's download mode. Ad hoc multiplayer works.
 - **Dialog screens.** The save-data and message dialogs work but draw nothing; each answers as if the player confirmed it ([#33](https://github.com/TeamGDB/Yakumo/issues/33)).
 
-Tested on macOS (Apple Silicon, Vulkan through MoltenVK), on a Steam Deck in Game Mode, built with GCC in a Debian 13 container and running on native Vulkan, and on Windows 11 with MSVC; see [the compatibility table](../../docs/COMPATIBILITY.md).
+Tested on macOS (Apple Silicon, Vulkan through MoltenVK), on a Steam Deck in Game Mode, built with GCC in a Debian 13 container and running on native Vulkan, and on Windows 11 with MSVC; see the compatibility table.
 
 ## Supported executable
 
@@ -178,7 +178,7 @@ CMake prints a warning for Ninja 1.13.2, which cannot recover from a damaged dep
 
 ## Release builds
 
-Players can use a prebuilt release instead of building: it contains the program with the recompiled code and all overlay libraries, but no game data, and sets the game up from the player's disc image on first start. `-DMHP3RD_RELEASE=ON` builds the executable for that: it reads nothing from the checkout, and on Linux it loads the libraries it ships from `lib/` next to itself and links the C++ runtime statically. [`docs/RELEASING.md`](../../docs/RELEASING.md) describes how a release is built and published; `scripts/release_linux.sh` builds the Linux artifacts, and `packaging/` holds their manifests, launcher and third-party notices.
+Players can use a prebuilt release instead of building: it contains the program with the recompiled code and all overlay libraries, but no game data, and sets the game up from the player's disc image on first start. `-DMHP3RD_RELEASE=ON` builds the executable for that: it reads nothing from the checkout, and on Linux it loads the libraries it ships from `lib/` next to itself and links the C++ runtime statically. `docs/RELEASING.md` describes how a release is built and published; `scripts/release_linux.sh` builds the Linux artifacts, and `packaging/` holds their manifests, launcher and third-party notices.
 
 ## Code overlays
 
@@ -1467,7 +1467,7 @@ With the setting off nothing is hooked into the display lists, no input is read 
 | `MHP3RD_TRACE_3D=1` | Per-frame counts of transformed draws, their targets and screen-space bounds |
 | `MHP3RD_DEBUG_MENU=1` | Developer builds only: show the menu's **Debug** page, with cheats for testing (money, any item or equipment piece into the boxes, infinite health and stamina, a frozen quest clock, monsters at 1 health, and starting any village or Guild Hall quest straight from the village or the Hall). Release builds (`-DMHP3RD_RELEASE=ON`) do not contain it, and it writes nothing during ad hoc play. See [docs/DEBUG_MENU.md](../../docs/DEBUG_MENU.md) |
 | `MHP3RD_DEBUG_COMMANDS=path` | With `MHP3RD_DEBUG_MENU=1`: a file read while the game runs; each line appended to it is a command run at the next flip (memory search and dumps, `give`, `money`, `giveequip`, `quest`, `quest start` and more), answered with `[debug]` lines. The commands are listed in [docs/DEBUG_MENU.md](../../docs/DEBUG_MENU.md) |
-| `MHP3RD_DEVICE_TEST=1` | Explicit developer-only structured readbacks for the [automatic device suite](../../docs/DEVICE_SUITE.md), including paused photo observations. Together with the Debug gate, enables the [Barioth encounter preset](../../docs/DEBUG_MENU.md#fast-barioth-encounter) and private fixed-tick benchmark on copied fixtures; ordinary runs retain their existing behavior |
+| `MHP3RD_DEVICE_TEST=1` | Explicit developer-only structured readbacks for the automatic device suite, including paused photo observations. Together with the Debug gate, enables the [Barioth encounter preset](../../docs/DEBUG_MENU.md#fast-barioth-encounter) and private fixed-tick benchmark on copied fixtures; ordinary runs retain their existing behavior |
 | `MHP3RD_DEVICE_TEST_RTC_US` | With explicit developer test mode: pin the boot RTC to a Unix timestamp in microseconds from 2000 through 2100; ignored in ordinary/release runs |
 | `MHP3RD_FIND_CAMERA=1` | Hunt guest memory for the words the camera is kept in, by what they do: one hunt against the yaw the view matrix reports and one against its pitch, trying every word as a float, a 32-bit and a 16-bit number, and as an angle, a rate, or a rate read a frame early. `MHP3RD_FIND_CAMERA_OUT` names a file the surviving list is written to |
 | `MHP3RD_FIND_STEP=N` | Keep the 16-bit fields that move by exactly N between turning frames. The camera's own yaw moves by 1150, which is 1150/65536 of a turn |

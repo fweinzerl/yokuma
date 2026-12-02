@@ -160,7 +160,7 @@ mappings can produce different denominators. Compare the same report format
 and configuration when assessing changes.
 
 See [TESTING.md](TESTING.md) for existing public checks and manual smoke tests,
-and [CONTRIBUTING.md](../CONTRIBUTING.md#testing-changes) for contributor rules.
+and CONTRIBUTING.md for contributor rules.
 
 ## Expanded synthetic contracts
 

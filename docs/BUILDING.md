@@ -18,7 +18,7 @@ The game's executable and its 355 code overlays are MIPS code for the PSP. The b
 
 The installer accepts only `NPJB-40001`: the disc id in `PARAM.SFO` must match, and so must the SHA-256 of the encrypted `EBOOT.BIN`. Fan translation patches that change only `USRDIR/DATA.BIN` keep that executable and are accepted. The English patch v6.1.0 has been checked: its `EBOOT.BIN` and all 355 code overlays are identical to the original's.
 
-The generated code and the overlays are derived from your copy of the game. Local builds keep `generated/`, `overlays/`, `analysis/` and `game/` outside Git. The explicitly approved [nightly workflow](NIGHTLY_BUILDS.md) may retrieve originals from private R2 into trusted ephemeral runners; inputs, generated source, caches and raw private logs never become public outputs. Public CI packaging probes use tiny original synthetic fixtures instead of game files.
+The generated code and the overlays are derived from your copy of the game. Local builds keep `generated/`, `overlays/`, `analysis/` and `game/` outside Git. The explicitly approved nightly workflow may retrieve originals from private R2 into trusted ephemeral runners; inputs, generated source, caches and raw private logs never become public outputs. Public CI packaging probes use tiny original synthetic fixtures instead of game files.
 
 ### Where the time goes
 
@@ -45,7 +45,7 @@ brew install cmake ninja python ccache pkg-config sdl3 molten-vk vulkan-loader v
 
 MoltenVK provides Vulkan on top of Metal. FFmpeg is not needed: the build makes its own; see [FFmpeg](#ffmpeg).
 
-The [nightly builder](NIGHTLY_BUILDS.md) uses source-pinned SDL3, Vulkan headers/loader and glslang, plus pinned MoltenVK, rather than Homebrew runtime dependencies. It compiles for ARM64 and macOS 13 with the maintained Xcode SDK, then reuses compatible native overlays. Packaging needs a macOS 13 SDK only when lowering the deployment target of an existing binary; see [Releasing](RELEASING.md#macos).
+The nightly builder uses source-pinned SDL3, Vulkan headers/loader and glslang, plus pinned MoltenVK, rather than Homebrew runtime dependencies. It compiles for ARM64 and macOS 13 with the maintained Xcode SDK, then reuses compatible native overlays. Packaging needs a macOS 13 SDK only when lowering the deployment target of an existing binary; see Releasing.
 
 ## Linux
 
@@ -211,7 +211,7 @@ MHP3RD_DATA_DIR=~/yakumo-a MHP3RD_GAME_DIR=~/game-a MHP3RD_WINDOW_TITLE="Yakumo 
 
 - `cmake --build out/mhp3rd --target psprecomp_test_binaries`, then `ctest --test-dir out/mhp3rd`, builds and runs all registered unit tests of the recompiler framework and selected profile. These need no game data; see [TESTING.md](TESTING.md) for the headless CI configuration.
 - [TESTING.md](TESTING.md) is the manual smoke test: about fifteen minutes through every part of the game that works.
-- [COVERAGE.md](COVERAGE.md) describes the public application coverage build, Python and Android Java suites, and the 80% changed-line requirement. Behavior changes require regression tests; see [CONTRIBUTING.md](../CONTRIBUTING.md#testing-changes).
+- [COVERAGE.md](COVERAGE.md) describes the public application coverage build, Python and Android Java suites, and the 80% changed-line requirement. Behavior changes require regression tests; see CONTRIBUTING.md.
 - `MHP3RD_PERF=1`, or F3 in the game, shows the performance overlay. The `MHP3RD_TRACE_*` variables log individual subsystems. All of them are listed under *Diagnostics* in the [profile README](../profiles/mhp3rd/README.md#diagnostics).
 - `MHP3RD_NO_RENDER=1` runs without a window, which is useful for quick boot checks in scripts. Bound such runs with `timeout`.
 

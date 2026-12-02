@@ -4,7 +4,6 @@
 PYTHON ?= python3
 CMAKE ?= cmake
 CTEST ?= ctest
-MAVEN ?= mvn
 JOBS ?= 2
 BUILD_DIR ?= out/tests
 BUILD_TYPE ?= Debug
@@ -25,7 +24,7 @@ COVERAGE_PYTHON := out/coverage-tools/bin/python
 NATIVE_COVERAGE_RUN ?= $(PYTHON)
 HEADLESS_ARGS := -DPSPRECOMP_PROFILE=mhp3rd -DPSPRECOMP_BUILD_TESTS=ON -DMHP3RD_RENDERER=OFF -DMHP3RD_FFMPEG=OFF
 
-.PHONY: help configure build test python-test java-test check tools lint format-check format tidy-tools tidy cppcheck-tools cppcheck sanitizers coverage coverage-tools python-coverage project-coverage app
+.PHONY: help configure build test python-test check tools lint format-check format tidy-tools tidy cppcheck-tools cppcheck sanitizers coverage coverage-tools python-coverage project-coverage app
 
 help:
 	@printf '%s\n' \
@@ -33,7 +32,6 @@ help:
 	  'make build           Build test binaries in BUILD_DIR (default: out/tests)' \
 	  'make test            Build and run native tests' \
 	  'make python-test     Run archive, coverage-policy and shader-tool suites' \
-	  'make java-test       Run Android Java contracts (requires SDL_SOURCE, Maven, Java 17+)' \
 	  'make tools           Install pinned Ruff and clang-format in TOOL_DIR' \
 	  'make lint            Check Python with Ruff' \
 	  'make format-check    Check all scoped first-party C++ formatting' \
@@ -48,11 +46,6 @@ help:
 	  'make coverage-tools  Install the pinned Python coverage collector' \
 	  'make python-coverage Run full Python suites with source/branch coverage' \
 	  'make project-coverage Collect reports and enforce 80% changed-line coverage' \
-	  'make device-scenarios List shared hardware/regression scenarios' \
-	  'make device-prepare  Prepare a fingerprinted manual checklist (DEVICE=...)' \
-	  'make device-run      Run a bounded device session (DEVICE=..., DEVICE_SCENARIO=...)' \
-	  'make device-review   Record human/agent review (DEVICE_ARGS=...)' \
-	  'make device-matrix   Generate the required artifact-specific release matrix' \
 	  'make app             Build Yakumo in an already configured APP_BUILD_DIR' \
 	  'Overrides: JOBS=2 BUILD_DIR=out/tests CMAKE_ARGS="..." CTEST_ARGS="..."'
 
@@ -69,9 +62,6 @@ python-test:
 	$(PYTHON) profiles/mhp3rd/tests/tool_security_tests.py
 	$(PYTHON) -m unittest discover -s scripts/ci -p 'test_*.py'
 
-java-test:
-	@test -n "$(SDL_SOURCE)" || { printf '%s\n' 'Set SDL_SOURCE to the pinned SDL source checkout; see docs/COVERAGE.md.' >&2; exit 1; }
-	$(MAVEN) -B -f profiles/mhp3rd/tests/android/pom.xml -Dsdl.source="$(SDL_SOURCE)" clean verify
 
 # Recursive commands keep this sequence ordered even with make -j.
 check:
@@ -148,31 +138,3 @@ project-coverage:
 app:
 	@test -n "$(APP_BUILD_DIR)" || { printf '%s\n' 'Set APP_BUILD_DIR to an existing game build; see docs/BUILDING.md.' >&2; exit 1; }
 	$(CMAKE) --build "$(APP_BUILD_DIR)" --target Yakumo --parallel $(JOBS)
-
-# Explicit developer-only hardware workflow; public CI uses synthetic contracts.
-DEVICE_TEST := profiles/mhp3rd/tools/device_testing.py
-DEVICE_CONFIG ?= device-testing.local.json
-DEVICE_SCENARIO ?= boot
-DEVICE_OUTPUT ?= out/device-testing
-.PHONY: device-scenarios device-prepare device-run device-review device-matrix device-suite
-
-device-suite:
-	@mkdir -p "$(DEVICE_OUTPUT)"
-	$(PYTHON) profiles/mhp3rd/tools/device_suite.py --config "$(DEVICE_CONFIG)" --output-parent "$(DEVICE_OUTPUT)" $(DEVICE_ARGS)
-
-device-scenarios:
-	$(PYTHON) $(DEVICE_TEST) list
-
-device-prepare:
-	mkdir -p "$(DEVICE_OUTPUT)"
-	$(PYTHON) $(DEVICE_TEST) prepare "$(DEVICE_SCENARIO)" --config "$(DEVICE_CONFIG)" --device "$(DEVICE)" --output-parent "$(DEVICE_OUTPUT)"
-
-device-run:
-	mkdir -p "$(DEVICE_OUTPUT)"
-	$(PYTHON) $(DEVICE_TEST) run "$(DEVICE_SCENARIO)" --config "$(DEVICE_CONFIG)" --device "$(DEVICE)" --output-parent "$(DEVICE_OUTPUT)" $(DEVICE_ARGS)
-
-device-review:
-	$(PYTHON) $(DEVICE_TEST) review $(DEVICE_ARGS)
-
-device-matrix:
-	$(PYTHON) $(DEVICE_TEST) matrix --plan device-release.local.json --runs "$(DEVICE_OUTPUT)" --output "$(DEVICE_OUTPUT)/release.md"

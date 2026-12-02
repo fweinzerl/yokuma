@@ -17,14 +17,7 @@ Read the documents relevant to the task before changing code, testing, packaging
 | [BUILD_SYSTEM.md](docs/BUILD_SYSTEM.md) | Build locks, Ninja dependency logs, compiler caching and expensive rebuilds |
 | [FORMATTING.md](docs/FORMATTING.md) | C++ style, pinned formatter, scoped commands and enforcement |
 | [COVERAGE.md](docs/COVERAGE.md) | Coverage scope, full-suite/diff policy and remaining test gaps |
-| [DEVICE_TESTING.md](docs/DEVICE_TESTING.md) | Shared device scenarios, regression reproduction, human/agent review and artifact-specific release matrices |
-| [DEVICE_SUITE.md](docs/DEVICE_SUITE.md) | Automatic pre-release scenario contracts, independent oracles and implementation gaps |
 | [TESTING.md](docs/TESTING.md) | Automated checks, manual smoke tests and subsystem regression checks |
-| [COMPATIBILITY.md](docs/COMPATIBILITY.md) | Verified behavior and remaining problems by platform, with what was tested |
-| [RELEASING.md](docs/RELEASING.md) | Release branches, stable/test policy, packaging, artifact checks and publishing; `release/X.Y` branches are retained for patch releases |
-| [NIGHTLY_BUILDS.md](docs/NIGHTLY_BUILDS.md) | Daily UTC and manual nightlies, private R2 inputs, isolated publication and game-data leak prevention |
-| [MACOS.md](docs/MACOS.md) | macOS installation, player data, updates and troubleshooting |
-| [LINUX.md](docs/LINUX.md) | Linux and Steam Deck installation, Flatpak, portable releases and Game Mode |
 | [PROFILE_GUIDE.md](docs/PROFILE_GUIDE.md) | Adding a title profile and keeping game-specific behavior outside the framework |
 | [SOURCE_PROVENANCE.md](docs/SOURCE_PROVENANCE.md) | License boundaries, independently written implementations and third-party notices |
 | [DATA_BIN.md](docs/DATA_BIN.md) | Archive layout, obfuscation, overlay entries, file IDs and mod I/O |
