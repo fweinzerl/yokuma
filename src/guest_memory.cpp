@@ -131,10 +131,10 @@ GuestMemory::ResolvedAddress GuestMemory::resolve(std::uint32_t address, std::si
     return {Region::Ram, static_cast<std::size_t>(c - kPhysicalBase)};
 }
 
-const std::vector<std::uint8_t> &GuestMemory::region_bytes(Region region) const noexcept {
+const GuestMemory::Bytes &GuestMemory::region_bytes(Region region) const noexcept {
     return region == Region::Vram ? vram_ : bytes_;
 }
-std::vector<std::uint8_t> &GuestMemory::region_bytes(Region region) noexcept {
+GuestMemory::Bytes &GuestMemory::region_bytes(Region region) noexcept {
     return region == Region::Vram ? vram_ : bytes_;
 }
 
@@ -195,7 +195,7 @@ std::uint16_t GuestMemory::aot_load16_slow(std::uint32_t address) const {
 
 std::uint32_t GuestMemory::aot_load32_slow(std::uint32_t address) const {
     const std::uint32_t c = canonical(address);
-    const std::vector<std::uint8_t> *data = nullptr;
+    const Bytes *data = nullptr;
     std::size_t offset = 0u;
     if (is_vram_window(c)) {
         trace_vram_read(c);
@@ -246,7 +246,7 @@ void GuestMemory::aot_store16_slow(std::uint32_t address, std::uint16_t value) {
         return;
     }
     const std::uint32_t c = canonical(address);
-    std::vector<std::uint8_t> *data = nullptr;
+    Bytes *data = nullptr;
     std::size_t offset = 0u;
     if (is_vram_window(c)) {
         data = &vram_;
@@ -268,7 +268,7 @@ void GuestMemory::aot_store32_slow(std::uint32_t address, std::uint32_t value) {
         return;
     }
     const std::uint32_t c = canonical(address);
-    std::vector<std::uint8_t> *data = nullptr;
+    Bytes *data = nullptr;
     std::size_t offset = 0u;
     if (is_vram_window(c)) {
         data = &vram_;
@@ -495,10 +495,10 @@ std::string GuestMemory::read_c_string(std::uint32_t address, std::size_t max_le
     }
     throw Error("Unterminated guest string at " + hex32(address));
 }
-const std::vector<std::uint8_t> &GuestMemory::bytes() const noexcept {
+const GuestMemory::Bytes &GuestMemory::bytes() const noexcept {
     return bytes_;
 }
-const std::vector<std::uint8_t> &GuestMemory::vram_bytes() const noexcept {
+const GuestMemory::Bytes &GuestMemory::vram_bytes() const noexcept {
     return vram_;
 }
 

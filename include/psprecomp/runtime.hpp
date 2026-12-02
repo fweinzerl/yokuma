@@ -403,6 +403,11 @@ void set_runtime_starvation_hook(RuntimeStarvationHook hook, std::uint64_t inter
 using RuntimePreDispatchHook = void (*)(
     Runtime &, AllegrexContext &, std::uint32_t dispatch_pc, std::int32_t dispatch_thread_uid);
 void set_runtime_pre_dispatch_hook(RuntimePreDispatchHook hook) noexcept;
+// Around every import call, with ctx.pc at the stub; a pre hook returning true replaces the HLE call.
+using RuntimePreImportHook = bool (*)(Runtime &, AllegrexContext &);
+void set_runtime_pre_import_hook(RuntimePreImportHook hook) noexcept;
+using RuntimePostImportHook = void (*)(Runtime &, AllegrexContext &);
+void set_runtime_post_import_hook(RuntimePostImportHook hook) noexcept;
 using RuntimePostDispatchHook = void (*)(
     Runtime &, AllegrexContext &, std::uint32_t dispatch_pc, std::int32_t dispatch_thread_uid);
 void set_runtime_post_dispatch_hook(RuntimePostDispatchHook hook) noexcept;

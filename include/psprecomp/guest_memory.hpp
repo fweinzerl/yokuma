@@ -3,7 +3,9 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <span>
 #include <string>
 #include <vector>
@@ -20,8 +22,25 @@ namespace psprecomp {
 #define PSPRECOMP_MEMORY_FAST_PATH inline __attribute__((always_inline))
 #endif
 
+// Guest RAM and VRAM start on a host page and fill whole pages, so protecting their pages never covers the
+// allocator's own data next to them; 16 KiB covers 4 KiB and 16 KiB host pages.
+template <class T> struct PageAllocator {
+    static constexpr std::size_t kAlign = 16384u;
+    using value_type = T;
+    PageAllocator() = default;
+    template <class U> PageAllocator(const PageAllocator<U> &) noexcept {}
+    T *allocate(std::size_t n) {
+        void *p = std::aligned_alloc(kAlign, (n * sizeof(T) + kAlign - 1u) / kAlign * kAlign);
+        if (p == nullptr) throw std::bad_alloc();
+        return static_cast<T *>(p);
+    }
+    void deallocate(T *p, std::size_t) noexcept { std::free(p); }
+    template <class U> bool operator==(const PageAllocator<U> &) const noexcept { return true; }
+};
+
 class GuestMemory {
 public:
+    using Bytes = std::vector<std::uint8_t, PageAllocator<std::uint8_t>>;
     static constexpr std::uint32_t kVramPhysicalBase = 0x04000000u;
     static constexpr std::uint32_t kVramSize = 2u * 1024u * 1024u;
     static constexpr std::uint32_t kVramMirrorCount = 4u;
@@ -238,8 +257,8 @@ public:
     void zero(std::uint32_t address, std::size_t length);
 
     [[nodiscard]] std::string read_c_string(std::uint32_t address, std::size_t max_length = 256u) const;
-    [[nodiscard]] const std::vector<std::uint8_t> &bytes() const noexcept;
-    [[nodiscard]] const std::vector<std::uint8_t> &vram_bytes() const noexcept;
+    [[nodiscard]] const Bytes &bytes() const noexcept;
+    [[nodiscard]] const Bytes &vram_bytes() const noexcept;
 
 private:
     enum class Region { Vram, Ram };
@@ -251,8 +270,8 @@ private:
     [[nodiscard]] ResolvedAddress resolve(std::uint32_t address, std::size_t length) const;
     [[nodiscard]] bool is_vram_window(std::uint32_t canonical_address) const noexcept;
     [[nodiscard]] std::size_t vram_offset(std::uint32_t canonical_address) const noexcept;
-    [[nodiscard]] const std::vector<std::uint8_t> &region_bytes(Region region) const noexcept;
-    [[nodiscard]] std::vector<std::uint8_t> &region_bytes(Region region) noexcept;
+    [[nodiscard]] const Bytes &region_bytes(Region region) const noexcept;
+    [[nodiscard]] Bytes &region_bytes(Region region) noexcept;
 
     // Canonicalize and rebase in one step.  An address below kPhysicalBase --
     // EDRAM included -- wraps to a value far above any RAM size, so a single
@@ -297,8 +316,8 @@ private:
     void aot_store16_slow(std::uint32_t address, std::uint16_t value);
     void aot_store32_slow(std::uint32_t address, std::uint32_t value);
 
-    std::vector<std::uint8_t> vram_;
-    std::vector<std::uint8_t> bytes_;
+    Bytes vram_;
+    Bytes bytes_;
     // Cached view of bytes_ for the inline fast paths.  Neither region is ever
     // resized after construction, so these stay valid for the object's life.
     //
