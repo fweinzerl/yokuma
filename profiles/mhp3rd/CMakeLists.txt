@@ -142,7 +142,6 @@ if(MHP3RD_RENDERER)
             host/ui/touch_overlay.cpp
             host/ui/touch_adaptive.cpp
             host/ui/texture_pack_screen.cpp
-            host/ui/translation_screen.cpp
             host/ui/widgets.cpp
             third_party/imgui/imgui.cpp
             third_party/imgui/imgui_draw.cpp
@@ -246,8 +245,6 @@ set(MHP3RD_HOST_SOURCES
     host/install/installer_dialogs.cpp
     host/install/user_data.cpp
     host/settings/settings.cpp
-    host/text/language.cpp
-    host/text/translation.cpp
     host/mods/file_overlay.cpp
     host/mods/mod_import.cpp
     host/mods/mod_ini.cpp
@@ -581,43 +578,6 @@ if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_screenshot_tests COMMAND mhp3rd_screenshot_tests)
 endif()
 
-# The game-text translations: the file format, and applying one to a text
-# block on a buffer. No game data and no disc image.
-add_executable(mhp3rd_text_tests
-    tests/text_tests.cpp
-    host/text/language.cpp)
-target_include_directories(mhp3rd_text_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
-set_target_properties(mhp3rd_text_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-if(PSPRECOMP_BUILD_TESTS)
-    add_test(NAME mhp3rd_text_tests COMMAND mhp3rd_text_tests)
-endif()
-
-# Exercise the live text read/decrypt/frame state machine with synthetic data.
-add_executable(mhp3rd_text_runtime_tests
-    tests/text_runtime_tests.cpp
-    host/text/language.cpp
-    host/text/translation.cpp
-    host/mods/mhp3rd_data_bin.cpp
-    host/mods/file_overlay.cpp
-    host/mods/mod_ini.cpp)
-target_include_directories(mhp3rd_text_runtime_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
-target_compile_definitions(mhp3rd_text_runtime_tests PRIVATE MHP3RD_DEBUG_MENU=1)
-target_link_libraries(mhp3rd_text_runtime_tests PRIVATE psprecomp_core)
-set_target_properties(mhp3rd_text_runtime_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-if(PSPRECOMP_BUILD_TESTS)
-    add_test(NAME mhp3rd_text_runtime_tests COMMAND mhp3rd_text_runtime_tests)
-    add_custom_target(mhp3rd_quest_translation_latency_tests DEPENDS mhp3rd_text_runtime_tests)
-    add_test(NAME mhp3rd_quest_translation_latency_tests COMMAND mhp3rd_text_runtime_tests --quest-display-latency)
-    set_tests_properties(mhp3rd_quest_translation_latency_tests PROPERTIES TIMEOUT 30 LABELS "translation;regression")
-    find_package(Python3 COMPONENTS Interpreter QUIET)
-    if(Python3_Interpreter_FOUND AND NOT ANDROID)
-        add_custom_target(mhp3rd_translation_smoke_launcher_tests)
-        add_test(NAME mhp3rd_translation_smoke_launcher_tests
-            COMMAND "${Python3_EXECUTABLE}" "${MHP3RD_PROFILE_DIR}/tests/translation_smoke_tests.py")
-        set_tests_properties(mhp3rd_translation_smoke_launcher_tests PROPERTIES TIMEOUT 30 LABELS "translation")
-    endif()
-endif()
-
 # Android's fd-based document copy also runs against a synthetic provider on
 # Unix hosts, without JNI or a device. Windows does not provide these fd APIs.
 if(UNIX)
@@ -633,16 +593,6 @@ if(UNIX)
             add_custom_target(mhp3rd_android_display_${scenario} DEPENDS mhp3rd_android_display_tests)
             add_test(NAME mhp3rd_android_display_${scenario} COMMAND mhp3rd_android_display_tests ${scenario})
         endforeach()
-    endif()
-    add_executable(mhp3rd_translation_document_tests
-        tests/translation_document_tests.cpp
-        host/platform/android_documents.cpp
-        host/text/language.cpp)
-    target_include_directories(mhp3rd_translation_document_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
-    target_link_libraries(mhp3rd_translation_document_tests PRIVATE Threads::Threads)
-    set_target_properties(mhp3rd_translation_document_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-    if(PSPRECOMP_BUILD_TESTS)
-        add_test(NAME mhp3rd_translation_document_tests COMMAND mhp3rd_translation_document_tests)
     endif()
 endif()
 

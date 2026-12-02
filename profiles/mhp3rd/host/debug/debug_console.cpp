@@ -12,7 +12,6 @@
 #include "adhoc/session.hpp"
 #include "adhoc/client.hpp"
 #include "audio/audio_sink.hpp"
-#include "text/translation.hpp"
 #include "psprecomp/runtime.hpp"
 #if defined(MHP3RD_HAS_RENDERER)
 #include "camera/free_camera.hpp"
