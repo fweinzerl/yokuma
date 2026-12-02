@@ -866,18 +866,8 @@ Settings &current() {
     return s.values;
 }
 
-Settings defaults_for(Platform platform) {
-    Settings values{};
-    if (platform == Platform::Android) {
-        values.aspect = Aspect::Fill;
-        values.fullscreen = true;
-        values.mouse = false;
-    }
-    return values;
-}
-
 const Settings &defaults() {
-    static const Settings value = defaults_for(kPlatform);
+    static const Settings value{};
     return value;
 }
 

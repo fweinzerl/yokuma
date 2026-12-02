@@ -62,7 +62,7 @@ constexpr EmbeddedNid kEmbeddedNids[] = {
 #include "nid_table.inc"
 };
 
-#if defined(__linux__) && !defined(MHP3RD_ANDROID_APP)
+#if defined(__linux__)
 // Chained AOT calls nest native frames deeply and need the 64 MiB stack the
 // other platforms get from their linker. ELF has no such option: the main
 // thread's stack is sized by RLIMIT_STACK when the program starts, so raise the
@@ -290,7 +290,6 @@ int install_from_command_line(const Options &options) {
     return 0;
 }
 
-#if !defined(MHP3RD_ANDROID_APP)
 const char *data_source_name(mhp3rd::install::DataSource source) {
     using mhp3rd::install::DataSource;
     switch (source) {
@@ -338,7 +337,6 @@ int prepare_data_directory(const Options &options) {
     }
     return -1;
 }
-#endif
 
 std::atomic<bool> stop_server{false};
 
@@ -393,15 +391,8 @@ int run_adhoc_server(int argc, char **argv) {
 
 } // namespace
 
-#if defined(MHP3RD_ANDROID_APP)
-// android_app.cpp owns the entry point SDL calls and runs this on a thread
-// with the stack the game needs; restarting the process to get one is not an
-// option inside an app.
-int yakumo_main(int argc, char **argv) {
-#else
 int main(int argc, char **argv) {
-#endif
-#if defined(__linux__) && !defined(MHP3RD_ANDROID_APP)
+#if defined(__linux__)
     ensure_main_stack(argv);
 #endif
     mhp3rd::use_utf8_console();
@@ -418,19 +409,8 @@ int main(int argc, char **argv) {
             std::cerr << "Yakumo: " << e.what() << "\n" << kUsage;
             return 2;
         }
-#if !defined(MHP3RD_ANDROID_APP)
         if (const int code = prepare_data_directory(options); code >= 0) return code;
-#endif
         if (options.install_image) return install_from_command_line(options);
-#if defined(MHP3RD_ANDROID_APP)
-        {
-            // "Set up game data again" from the menu, left for this start.
-            std::error_code ec;
-            const std::filesystem::path marker =
-                mhp3rd::install::user_data_directory() / mhp3rd::install::kSetupMarkerFile;
-            if (std::filesystem::remove(marker, ec)) options.install = true;
-        }
-#endif
 
         const std::optional<GameFiles> files = locate_game(options);
         if (!files) return 1;

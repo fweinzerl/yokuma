@@ -115,9 +115,6 @@ DeviceFacts read_device_facts(VkPhysicalDevice device) {
 
 void log_line(const std::string &line) {
     std::cout << line << "\n";
-#if defined(__ANDROID__)
-    SDL_Log("Yakumo: %s", line.c_str());
-#endif
 }
 
 void log_device(VkPhysicalDevice device, VkSurfaceKHR surface, const DeviceFacts &facts) {

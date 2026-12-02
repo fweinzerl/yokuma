@@ -101,7 +101,6 @@ const DataDirectory &data_directory() {
             result.source = DataSource::Environment;
             return result;
         }
-#if !defined(MHP3RD_ANDROID_APP)
         const std::optional<std::string> portable_env = environment_utf8("MHP3RD_PORTABLE");
         const bool env_on = portable_env == "1";
         const bool env_off = portable_env == "0";
@@ -112,7 +111,6 @@ const DataDirectory &data_directory() {
             result.source = DataSource::Portable;
             return result;
         }
-#endif
         result.path = per_user_data_directory();
         result.source = DataSource::PerUser;
         return result;

@@ -2,9 +2,6 @@
 
 #include "settings/settings.hpp"
 
-#if defined(MHP3RD_ANDROID_APP)
-#include "platform/android_performance.hpp"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -473,11 +470,6 @@ void end_frame(std::uint64_t virtual_us, bool presented) {
         ++s.gpu_frames;
     }
     ++s.frame_number;
-#if defined(MHP3RD_ANDROID_APP)
-    // The frame's work, without the sleep that holds the game to real time.
-    android::report_frame_work(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(now - (s.frame_start_previous + s.pacing)).count());
-#endif
     const StallTrace &trace = stall_trace();
     if (trace.enabled && frame_ms > trace.slow_frame_ms) {
         // The GPU time is the previous frame's: that is the work a fence wait
@@ -552,11 +544,7 @@ void end_frame(std::uint64_t virtual_us, bool presented) {
     // A phone has no environment to set MHP3RD_TRACE_STALLS in: there the
     // [stalls] line comes with the [perf] line (Performance: Log), so a log a
     // player saves from the menu says where the frame time went.
-#if defined(__ANDROID__)
-    const bool stalls_line = trace.enabled || options().log;
-#else
     const bool stalls_line = trace.enabled;
-#endif
     if (stalls_line)
         std::cout << "[stalls] ms per frame over " << s.frames << " frames:" << format_stalls(s.stall_sum, frames, true)
                   << std::endl;

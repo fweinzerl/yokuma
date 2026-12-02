@@ -11,9 +11,6 @@
 #include "save_data/save_transfer.hpp"
 #include "ui/ui.hpp"
 #include "yakumo_version.hpp"
-#if defined(MHP3RD_ANDROID_APP)
-#include "platform/android_documents.hpp"
-#endif
 
 #include "imgui.h"
 
@@ -148,11 +145,6 @@ void close() {
     s.focus_row = !s.reminding;
 }
 
-#if defined(MHP3RD_ANDROID_APP)
-fs::path transfer_folder(const char *name) {
-    return sd::memory_stick().parent_path() / "transfer" / name;
-}
-#endif
 
 // A backup of every save of this game into a new folder named by the time,
 // which never replaces anything: in the backups folder, or on Android in a
@@ -162,94 +154,16 @@ bool back_up_now() {
     State &s = state();
     const auto now = std::chrono::system_clock::now();
     std::error_code ec;
-#if defined(MHP3RD_ANDROID_APP)
-    const fs::path local = transfer_folder("backup");
-    fs::remove_all(local, ec);
-    fs::create_directories(local, ec);
-    s.backup_target = sd::backup_folder(local, now);
-    s.backed_up = sd::back_up_saves(sd::memory_stick(), s.backup_target, false);
-    if (s.backed_up.ok) {
-        const std::optional<android::PickedExport> copied = android::pick_folder_and_copy(s.backed_up.folder);
-        fs::remove_all(local, ec);
-        if (!copied) return false;
-        std::cout << "[saves] copied to " << copied->where << ": " << (copied->error.empty() ? "done" : copied->error)
-                  << std::endl;
-        s.backed_up.folder = fs::path(copied->where) / s.backed_up.folder.filename();
-        s.backup_target = s.backed_up.folder;
-        if (!copied->error.empty()) {
-            s.backed_up.ok = false;
-            s.backed_up.error = copied->error;
-        }
-        return true;
-    }
-    fs::remove_all(local, ec);
-#else
     fs::create_directories(backups_directory(), ec);
     s.backup_target = sd::backup_folder(backups_directory(), now);
     s.backed_up = sd::back_up_saves(sd::memory_stick(), s.backup_target, false);
-#endif
     std::cout << "[saves] back up to " << utf8(s.backup_target) << ": " << (s.backed_up.ok ? "done" : s.backed_up.error)
               << std::endl;
     return true;
 }
 
-#if defined(MHP3RD_ANDROID_APP)
-void review(const fs::path &picked);
-
-// Android: folders come from the system's document picker, as content://
-// trees, so imports are checked in a local copy and exports and backups are
-// made locally, then copied into the picked folder. The copies live beside
-// the memory stick and are removed afterwards.
-void open_picker(Stage stage) {
-    State &s = state();
-    std::error_code ec;
-    if (stage == Stage::ChooseImport) {
-        const std::optional<android::PickedImport> picked = android::pick_saves_to_import(transfer_folder("import"));
-        if (!picked) {
-            close();
-            return;
-        }
-        if (!picked->error.empty()) std::cout << "[saves] " << picked->error << "\n";
-        review(picked->staged);
-        return;
-    }
-    if (stage == Stage::ChooseBackup) {
-        if (back_up_now())
-            go(Stage::BackedUp);
-        else
-            go(Stage::Backup);
-        return;
-    }
-    const fs::path local = transfer_folder("export");
-    fs::remove_all(local, ec);
-    fs::create_directories(local, ec);
-    s.exported = sd::export_saves(sd::memory_stick(), local, std::chrono::system_clock::now());
-    const fs::path made = s.exported.folder;
-    if (!s.exported.ok) {
-        go(Stage::Exported);
-        return;
-    }
-    const std::optional<android::PickedExport> copied = android::pick_folder_and_copy(made);
-    fs::remove_all(local, ec);
-    if (!copied) {
-        close();
-        return;
-    }
-    std::cout << "[saves] copied to " << copied->where << ": " << (copied->error.empty() ? "done" : copied->error)
-              << std::endl;
-    s.exported.folder = fs::path(copied->where) / made.filename();
-    if (!copied->error.empty()) {
-        s.exported.ok = false;
-        s.exported.error = copied->error;
-    }
-    go(Stage::Exported);
-}
-#endif
 
 void open_browser(Stage stage) {
-#if defined(MHP3RD_ANDROID_APP)
-    open_picker(stage);
-#else
     State &s = state();
     FileBrowser::Options options;
     options.extensions = {};
@@ -271,7 +185,6 @@ void open_browser(Stage stage) {
     s.browser =
         std::make_unique<FileBrowser>(s.last_folder.empty() ? FileBrowser::home() : s.last_folder, std::move(options));
     go(stage);
-#endif
 }
 
 void focus_first() {
@@ -408,12 +321,7 @@ void review_screen(bool back) {
     }
     section("Import saves");
     ImGui::Indent(px(16.0f));
-#if defined(MHP3RD_ANDROID_APP)
-    // The picked folder, not the local copy it was checked in.
-    paragraph("From " + utf8(s.picked.filename()), colors::kTextDim);
-#else
     paragraph("From " + utf8(s.picked), colors::kTextDim);
-#endif
     if (s.found.empty())
         paragraph("No saves of Monster Hunter Portable 3rd were found in this folder. Choose a save folder such as "
                   "ULJM05800, or the PSP/SAVEDATA folder that holds it.",
@@ -459,21 +367,13 @@ void review_screen(bool back) {
         // One label throughout, so the row keeps its focus after a backup.
         if (button_row("Back up now",
                 {false, {},
-#if defined(MHP3RD_ANDROID_APP)
-                    "Copies " + names_text(current) +
-                        " to a new folder, named by the date and time, in a "
-                        "folder you pick. Nothing is moved or deleted."
-#else
                     "Copies " + names_text(current) + " to a new folder in " + utf8(backups_directory()) +
                         ", named by the date and time. Nothing is moved or deleted."
-#endif
                 }))
             s.review_backed_up = back_up_now() || s.review_backed_up;
-#if !defined(MHP3RD_ANDROID_APP)
         if (s.review_backed_up && s.backed_up.ok &&
             button_row("Open the backup", {false, {}, "Show " + utf8(s.backed_up.folder) + "."}))
             open_folder(s.backed_up.folder);
-#endif
     }
     if (importable > 0) {
         const std::string label = replacing > 0 ? "Replace and import"
@@ -576,7 +476,6 @@ void backup_screen(bool back) {
         settings.backup_timestamp = !settings.backup_timestamp;
         settings::save();
     }
-#if !defined(MHP3RD_ANDROID_APP)
     // An Android app's own folders are out of the player's reach: there a
     // backup always goes to a folder picked in the system's picker.
     if (button_row("Back up to the backups folder", {names.empty(), {}, "Into " + utf8(backups_directory()) + "."})) {
@@ -584,13 +483,10 @@ void backup_screen(bool back) {
         fs::create_directories(backups_directory(), ec);
         start_backup(backups_directory());
     }
-#endif
     if (button_row("Back up to another folder…", {names.empty(), {}, "Choose where the backup goes."}))
         open_browser(Stage::ChooseBackup);
-#if !defined(MHP3RD_ANDROID_APP)
     if (button_row("Open the backups folder", {false, {}, "Show " + utf8(backups_directory()) + "."}))
         open_folder(backups_directory());
-#endif
     if (button_row("Cancel", {false, {}, "Back to the menu."})) close();
 }
 
@@ -631,10 +527,8 @@ void backed_up_screen(bool back) {
         sandbox_note();
     }
     ImGui::Dummy({0.0f, px(12.0f)});
-#if !defined(MHP3RD_ANDROID_APP)
     if (button_row("Open the folder", {false, {}, "Show the backup in the file manager."}))
         open_folder(s.backed_up.ok ? s.backed_up.folder : s.backup_target);
-#endif
     if (s.reminding ? button_row("Continue", {false, {}, "Start the game."}, colors::kAccentBright)
                     : button_row("Done", {false, {}, "Back to the menu."}))
         close();
@@ -662,13 +556,8 @@ void reminder_screen(bool back) {
     focus_first();
     if (button_row("Back up now",
             {names.empty(), {},
-#if defined(MHP3RD_ANDROID_APP)
-                "Copies your saves to a new folder, named by the date and time, in a folder you pick. Nothing "
-                "is moved or deleted."
-#else
                 "Copies your saves to a new folder in " + utf8(backups_directory()) +
                     ", named by the date and time. Nothing is moved or deleted."
-#endif
             },
             colors::kAccentBright)) {
         if (back_up_now()) go(Stage::BackedUp);
@@ -699,19 +588,6 @@ void save_rows() {
         focus_next_row();
         s.focus_row = false;
     }
-#if defined(MHP3RD_ANDROID_APP)
-    // Android's picker offers no storage's root and no Download folder itself.
-    if (button_row("Import Save…",
-            {!available, {},
-                "Copy a save from PPSSPP, a memory stick or an export: pick its PSP folder, or "
-                "a folder holding it or the save folders. A save it replaces is kept."}))
-        open_browser(Stage::ChooseImport);
-    if (button_row("Export Save…",
-            {!available, {},
-                "Copy your game data and downloaded quests to a folder you pick (Android does "
-                "not offer Download itself: make or pick a folder in it)."}))
-        open_browser(Stage::ChooseExport);
-#else
     if (button_row("Import Save…",
             {!available, {},
                 "Copy a save from a PSP memory stick, PPSSPP or another installation: choose "
@@ -723,7 +599,6 @@ void save_rows() {
                 "Copy your game data and downloaded quests to a folder you choose, to take them "
                 "to a PSP or another machine."}))
         open_browser(Stage::ChooseExport);
-#endif
     if (button_row("Back Up Saves…",
             {!available, {},
                 "Copy all of this game's saves, the install data included, to the backups "
@@ -737,13 +612,11 @@ void save_rows() {
         settings.backup_reminder = !settings.backup_reminder;
         settings::save();
     }
-#if !defined(MHP3RD_ANDROID_APP)
     if (button_row("Open the Saves Folder",
             {!available, {}, "Show the folder the game saves to (PSP/SAVEDATA) in the file manager."}))
         open_folder(sd::memory_stick() / "PSP" / "SAVEDATA");
     if (button_row("Open the Backups Folder", {false, {}, "Show " + utf8(backups_directory()) + "."}))
         open_folder(backups_directory());
-#endif
 }
 
 bool save_screen_open() {

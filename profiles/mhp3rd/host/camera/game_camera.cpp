@@ -208,10 +208,7 @@ bool stock_stick_presets() {
 
 bool option_on() {
     const auto &s = settings::current();
-    // Right stick describes a physical stick. On Android a finger drag turns
-    // the camera whatever it says, so there Analog camera alone decides.
-    return s.analog_camera &&
-        (s.right_stick == settings::RightStick::Camera || settings::kPlatform == settings::Platform::Android);
+    return s.analog_camera && s.right_stick == settings::RightStick::Camera;
 }
 
 bool driving_allowed() {

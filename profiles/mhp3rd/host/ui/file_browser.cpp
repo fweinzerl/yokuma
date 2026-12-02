@@ -250,11 +250,7 @@ FileBrowser::Result FileBrowser::frame(bool back) {
     // Under gamescope the portal dialog never shows; do not offer it there.
     // On Android it gives content:// documents, which nothing that uses the
     // browser can read by name.
-#if defined(MHP3RD_ANDROID_APP)
-    const bool system_dialog = false;
-#else
     const bool system_dialog = std::getenv("GAMESCOPE_WAYLAND_DISPLAY") == nullptr;
-#endif
     if (system_dialog && chip("##system", "System dialog\u2026")) {
         static const SDL_DialogFileFilter kFilters[] = {{"Disc images (*.iso)", "iso"}, {"All files", "*"}};
         const bool folders = !options_.choose_folder.empty();

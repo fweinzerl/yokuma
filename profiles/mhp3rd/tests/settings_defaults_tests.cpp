@@ -19,7 +19,7 @@ void check(bool condition, const char *message) {
 }
 
 void test_desktop_is_the_declared_defaults() {
-    const Settings desktop = defaults_for(Platform::Desktop);
+    const Settings desktop = defaults();
     const Settings declared{};
     check(desktop.aspect == declared.aspect && desktop.fullscreen == declared.fullscreen &&
             desktop.mouse == declared.mouse && desktop.internal_scale == declared.internal_scale &&
@@ -30,22 +30,10 @@ void test_desktop_is_the_declared_defaults() {
     check(desktop.fast_loading && !desktop.unthrottled, "loads run fast and the game keeps real time otherwise");
 }
 
-void test_android() {
-    const Settings android = defaults_for(Platform::Android);
-    check(android.aspect == Aspect::Fill, "a phone fills its wide screen");
-    check(android.fullscreen, "a phone is full screen");
-    check(!android.mouse, "a phone does not capture a mouse");
-    check(android.analog_camera && android.right_stick == RightStick::Camera,
-        "the analog camera is on, as the touch camera needs");
-    check(android.frame_rate == FrameRate::Fps30 && android.frame_rate_auto, "30 fps, lowered when behind");
-    check(android.present_mode == PresentMode::Fifo && android.perf == PerfDisplay::Off,
-        "vsync on and no performance overlay");
-    check(android.fast_loading, "a phone loads fast too");
-}
 
 
 void test_this_build() {
-    const Settings expected = defaults_for(kPlatform);
+    const Settings expected{};
     check(defaults().aspect == expected.aspect && defaults().mouse == expected.mouse &&
             defaults().fullscreen == expected.fullscreen,
         "defaults() is this platform's set");
@@ -305,8 +293,7 @@ void test_controls_from_main() {
 // every settings.ini they saved, so a file without settings.version gets the
 // new default; from version 2 on, the file's value is the player's.
 void test_crisp_text() {
-    check(!defaults_for(Platform::Desktop).crisp_text && !defaults_for(Platform::Android).crisp_text,
-        "Sharp text is off by default on every platform");
+    check(!defaults().crisp_text, "Sharp text is off by default");
     Entries earlier = to_entries(from_entries({}));
     earlier.erase("settings.version");
     earlier["text.crisp"] = "1";
@@ -323,11 +310,7 @@ void test_crisp_text() {
 }
 
 void test_background_settings() {
-    for (const auto platform : {Platform::Desktop, Platform::Android}) {
-        const auto values = defaults_for(platform);
-        check(!values.background_mute && !values.background_gamepad,
-            "both background options are opt-in on desktop and Android");
-    }
+    check(!defaults().background_mute && !defaults().background_gamepad, "both background options are opt-in");
     Settings enabled = from_entries({{"audio.background_mute", "1"}, {"input.background_gamepad", "true"}});
     check(enabled.background_mute && enabled.background_gamepad, "both background options parse independently");
     const auto again = from_entries(to_entries(enabled));
@@ -358,10 +341,7 @@ void test_performance_modes() {
 
 
 void test_combat_settings() {
-    const auto desktop = defaults_for(Platform::Desktop), android = defaults_for(Platform::Android);
-    check(!desktop.damage_numbers && desktop.monster_hp == MonsterHp::Off && !android.damage_numbers &&
-            android.monster_hp == MonsterHp::Off,
-        "combat information is opt-in on every platform");
+    check(!defaults().damage_numbers && defaults().monster_hp == MonsterHp::Off, "combat information is opt-in");
     for (const auto &[text, mode] : std::initializer_list<std::pair<const char *, MonsterHp>>{
              {"off", MonsterHp::Off}, {"large", MonsterHp::Large}, {"all", MonsterHp::All}}) {
         auto chosen =
@@ -371,15 +351,14 @@ void test_combat_settings() {
                 std::abs(loaded.monster_hp_y - 0.6389f) < 0.0001f,
             "all HP modes and precise manual positions persist");
     }
-    check(desktop.monster_hp_x == 0.5f && desktop.monster_hp_y == 0.f, "HP panels start at top center");
+    check(defaults().monster_hp_x == 0.5f && defaults().monster_hp_y == 0.f, "HP panels start at top center");
     for (const char *bad : {"nan", "inf", "bad", "0.5garbage"}) {
         auto invalid = from_entries({{"qol.monster_hp_x", bad}, {"qol.monster_hp_y", bad}});
         check(invalid.monster_hp_x == 0.5f && invalid.monster_hp_y == 0.f, "invalid panel coordinates retain defaults");
     }
     const auto clamped = from_entries({{"qol.monster_hp_x", "-2"}, {"qol.monster_hp_y", "3"}});
     check(clamped.monster_hp_x == 0.f && clamped.monster_hp_y == 1.f, "panel positions clamp to the picture");
-    check(desktop.monster_hp_scale == 1.f && android.monster_hp_scale == 1.f,
-        "both platforms and older settings retain 100 percent panel scale");
+    check(defaults().monster_hp_scale == 1.f, "older settings retain 100 percent panel scale");
     for (const char *value : {"0.5", "1", "1.35", "2"}) {
         const auto chosen = from_entries({{"qol.monster_hp_scale", value}, {"qol.monster_hp_x", "0.3712"}});
         const auto loaded = from_entries(to_entries(chosen));
@@ -405,8 +384,7 @@ int main() {
     test_combat_settings();
     {
         using namespace mhp3rd::gpu::hud;
-        check(from_entries({}).hud == Layout{} && defaults_for(Platform::Android).hud == Layout{},
-            "old settings and both platforms preserve the original HUD");
+        check(from_entries({}).hud == Layout{}, "old settings preserve the original HUD");
         const auto legacy = from_entries({{"hud.scale", "0.75"}});
         check(legacy.hud == Layout{} && !to_entries(legacy).contains("hud.scale"),
             "the removed global scale is ignored and no longer written");
@@ -430,7 +408,6 @@ int main() {
     test_background_settings();
     test_crisp_text();
     test_desktop_is_the_declared_defaults();
-    test_android();
     test_this_build();
     test_control_presets();
     test_controls_from_the_previous_version();

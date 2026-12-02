@@ -90,18 +90,6 @@ void load_fonts() {
         if (exists(candidate)) text_font = candidate;
     }
     ImFont *font = text_font != nullptr ? io.Fonts->AddFontFromFileTTF(text_font) : nullptr;
-#if defined(__ANDROID__)
-    // Android's own faces are variable fonts; the Japanese font the app
-    // carries has Latin too, and the symbols the menu uses (… ○ ×).
-    if (font == nullptr)
-        for (const std::filesystem::path &bundled : bundled_fonts()) {
-            font = io.Fonts->AddFontFromFileTTF(install::path_to_utf8(bundled).c_str());
-            if (font != nullptr) {
-                std::cout << "[ui] text in " << install::path_to_utf8(bundled.filename()) << "\n";
-                return;
-            }
-        }
-#endif
     if (font == nullptr) {
         io.Fonts->AddFontDefaultVector();
         std::cout << "[ui] no system font found; using Dear ImGui's own\n";
@@ -197,7 +185,7 @@ bool Layer::attach(gpu::VulkanRenderer &renderer) {
 void Layer::set_interactive(bool interactive) {
     if (interactive == interactive_) return;
     interactive_ = interactive;
-    if (interactive) comfortable_ = device_ == InputDevice::Touch || settings::kPlatform == settings::Platform::Android;
+    if (interactive) comfortable_ = device_ == InputDevice::Touch;
     ImGuiIO &io = ImGui::GetIO();
     // Nothing typed while the game ran is replayed into a screen, and nothing
     // held when a screen closes stays held for the next one.
@@ -293,9 +281,6 @@ bool Layer::handle_event(const SDL_Event &event) {
         };
         const bool escape = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
             (event.key.key == SDLK_ESCAPE
-#if defined(__ANDROID__)
-                || event.key.key == SDLK_AC_BACK
-#endif
             );
         if (escape) {
             finish_capture(true);
@@ -392,9 +377,6 @@ bool Layer::handle_event(const SDL_Event &event) {
         if (event.type == SDL_EVENT_KEY_DOWN) device_ = InputDevice::Keyboard;
         // Android's Back is Esc: it opens and closes the menu.
         if (event.key.key == SDLK_ESCAPE
-#if defined(__ANDROID__)
-            || event.key.key == SDLK_AC_BACK
-#endif
         ) {
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) escape_pending_ = now;
             return true;
@@ -437,15 +419,7 @@ bool Layer::handle_event(const SDL_Event &event) {
         ImGui_ImplSDL3_ProcessEvent(&event);
         return false;
     case SDL_EVENT_DROP_FILE:
-#if defined(MHP3RD_ANDROID_APP)
-        // Android has no dropping: this is a document another app asked
-        // Yakumo to open, and SDL passes only the path part of its content://
-        // URI, which names no file. Nothing can be read from it.
-        if (event.drop.data != nullptr)
-            std::cout << "[ui] ignored a document opened with Yakumo: " << event.drop.data << "\n";
-#else
         if (event.drop.data != nullptr) dropped_ = install::path_from_utf8(event.drop.data);
-#endif
         return true;
     default:
         break;

@@ -30,14 +30,6 @@
 #include "audio/audio_sink.hpp"
 #include "settings/settings.hpp"
 
-#if defined(MHP3RD_ANDROID_APP)
-#include "platform/android_display.hpp"
-#include "platform/android_fatal.hpp"
-#include "platform/android_jni.hpp"
-#endif
-#if defined(__ANDROID__)
-#include <sys/system_properties.h>
-#endif
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -741,30 +733,6 @@ struct VulkanRenderer::Impl {
     void update_content_rect() {
         content_rect = {{0, 0}, swapchain_extent};
         cutout_px = {};
-#if defined(MHP3RD_ANDROID_APP)
-        // Only the display cutout: SDL's safe area also counts the gesture
-        // areas of the hidden system bars, which would shrink the picture for
-        // nothing.
-        int window_width = 0;
-        int window_height = 0;
-        if (window != nullptr && SDL_GetWindowSizeInPixels(window, &window_width, &window_height) && window_width > 0 &&
-            window_height > 0) {
-            const android::Insets cutout = android::cutout_insets();
-            const double x_scale = static_cast<double>(swapchain_extent.width) / window_width;
-            const double y_scale = static_cast<double>(swapchain_extent.height) / window_height;
-            const auto left = static_cast<std::int32_t>(std::lround(cutout.left * x_scale));
-            const auto top = static_cast<std::int32_t>(std::lround(cutout.top * y_scale));
-            const auto right_inset = static_cast<std::int32_t>(std::lround(cutout.right * x_scale));
-            const auto bottom_inset = static_cast<std::int32_t>(std::lround(cutout.bottom * y_scale));
-            const auto right = static_cast<std::int32_t>(swapchain_extent.width) - right_inset;
-            const auto bottom = static_cast<std::int32_t>(swapchain_extent.height) - bottom_inset;
-            if (right - left >= 16 && bottom - top >= 16) {
-                content_rect = {
-                    {left, top}, {static_cast<std::uint32_t>(right - left), static_cast<std::uint32_t>(bottom - top)}};
-                cutout_px = {left, top, right_inset, bottom_inset};
-            }
-        }
-#endif
         update_picture_rect();
     }
     // The cutout's depth at each edge (left, top, right, bottom) in swapchain
@@ -778,11 +746,6 @@ struct VulkanRenderer::Impl {
         static const bool beside = [] {
             if (const char *value = std::getenv("MHP3RD_PICTURE_BESIDE_CUTOUT"); value != nullptr)
                 return std::strcmp(value, "0") != 0;
-#if defined(__ANDROID__)
-            char value[PROP_VALUE_MAX]{};
-            if (__system_property_get("debug.yakumo.picture_beside_cutout", value) > 0)
-                return std::strcmp(value, "0") != 0;
-#endif
             return false;
         }();
         return beside;
@@ -820,45 +783,6 @@ struct VulkanRenderer::Impl {
         picture_rect = {
             {x, y}, {static_cast<std::uint32_t>(width - 2 * x), static_cast<std::uint32_t>(height - 2 * y)}};
     }
-#if defined(__ANDROID__)
-    // Every number the picture's place on the screen comes from, in
-    // yakumo.log and logcat: the window as SDL sees it, the surface as the
-    // driver reports it, the swapchain made for it, the cutout and SDL's safe
-    // area, and the content area drawn into. Once per swapchain and per change
-    // of the insets, so a player's log shows where a bar comes from.
-    void log_layout(const char *why) {
-        int points_w = 0, points_h = 0, pixels_w = 0, pixels_h = 0;
-        SDL_GetWindowSize(window, &points_w, &points_h);
-        SDL_GetWindowSizeInPixels(window, &pixels_w, &pixels_h);
-        SDL_Rect safe{};
-        SDL_GetWindowSafeArea(window, &safe);
-        VkSurfaceCapabilitiesKHR capabilities{};
-        if (surface != VK_NULL_HANDLE)
-            vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_device, surface, &capabilities);
-        int cut[4]{};
-#if defined(MHP3RD_ANDROID_APP)
-        const android::Insets cutout = android::cutout_insets();
-        cut[0] = cutout.left;
-        cut[1] = cutout.top;
-        cut[2] = cutout.right;
-        cut[3] = cutout.bottom;
-#endif
-        char line[640];
-        std::snprintf(line, sizeof line,
-            "layout (%s): window %dx%d px (%dx%d pt), surface %ux%u transform 0x%x, swapchain %ux%u "
-            "(images %ux%u, transform 0x%x), cutout %d,%d,%d,%d, safe area %d,%d %dx%d, content %d,%d %ux%u, "
-            "picture %d,%d %ux%u",
-            why, pixels_w, pixels_h, points_w, points_h, capabilities.currentExtent.width,
-            capabilities.currentExtent.height, static_cast<unsigned>(capabilities.currentTransform),
-            swapchain_extent.width, swapchain_extent.height, swapchain_image_extent.width,
-            swapchain_image_extent.height, static_cast<unsigned>(swapchain_transform), cut[0], cut[1], cut[2], cut[3],
-            safe.x, safe.y, safe.w, safe.h, content_rect.offset.x, content_rect.offset.y, content_rect.extent.width,
-            content_rect.extent.height, picture_rect.offset.x, picture_rect.offset.y, picture_rect.extent.width,
-            picture_rect.extent.height);
-        std::cout << "[render] " << line << "\n";
-        SDL_Log("Yakumo: %s", line);
-    }
-#endif
     std::vector<VkImage> swapchain_images;
     VkCommandPool command_pool{};
     VkCommandBuffer command_buffer{};
@@ -939,16 +863,7 @@ struct VulkanRenderer::Impl {
                           << b.labels[id % b.labels.size()] << "\n";
         }
         std::cout << std::flush;
-#if defined(MHP3RD_ANDROID_APP)
-        // A phone has no console to read this from: say it on screen, with
-        // the GPU and the phone, and offer the log before the app closes.
-        const std::string text = std::string("The GPU stopped responding (VK_ERROR_DEVICE_LOST) in ") + where +
-            ".\n\n" + facts.name + ", driver " + facts.driver_version_text() + "\n" + android::system_summary() +
-            "\n\nYakumo has to close. Please send us the log (Save the log…).";
-        android::fatal_error("Yakumo: graphics error", text, 3);
-#else
         std::_Exit(3);
-#endif
     }
     void wait_fence(VkFence fence, const char *where) {
         const VkResult result = vkWaitForFences(device, 1u, &fence, VK_TRUE, UINT64_MAX);
@@ -986,40 +901,6 @@ struct VulkanRenderer::Impl {
     // image, after the game frame and the performance overlay.
     VkRenderPass ui_render_pass{};
     std::vector<VkFramebuffer> ui_framebuffers;
-#if defined(__ANDROID__)
-    // Pre-rotation for a display turned sideways. The swapchain's images are
-    // in the panel's orientation (swapchain_image_extent) and carry the
-    // surface's transform; everything is drawn upright at swapchain_extent
-    // into one of these per swapchain image, and a last pass turns it into
-    // the swapchain image. The compositor then has nothing left to rotate.
-    struct UprightImage {
-        VkImage image{};
-        VkDeviceMemory memory{};
-        VkImageView view{};
-        VkDescriptorSet set{};
-        VkFramebuffer rotate_framebuffer{};
-    };
-    std::vector<UprightImage> upright_images;
-    VkExtent2D swapchain_image_extent{};
-    std::int32_t swapchain_quarter_turns{};
-    // The surface transform the swapchain was made for.
-    VkSurfaceTransformFlagBitsKHR swapchain_transform{VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR};
-    std::uint32_t swapchain_builds{};
-    VkRenderPass rotate_render_pass{};
-    VkDescriptorSetLayout rotate_set_layout{};
-    DescriptorPools upright_sets; // one per swapchain image, however many the system makes
-    VkPipelineLayout rotate_layout{};
-    VkPipeline rotate_pipeline{};
-    VkSampler rotate_sampler{};
-    VkShaderModule rotate_vertex{};
-    VkShaderModule rotate_fragment{};
-    [[nodiscard]] bool prerotated() const { return !upright_images.empty(); }
-    bool create_rotation_pipeline(std::string &error);
-    bool create_upright_images(std::string &error);
-    void destroy_upright_images();
-    void destroy_rotation_pipeline();
-    void record_rotation(VkCommandBuffer commands, std::uint32_t image_index, VkImageLayout layout);
-#endif
     bool ui_ready{};
     ImDrawData *ui_draw_data{};
     std::function<bool(const SDL_Event &)> event_hook;
@@ -1090,10 +971,6 @@ struct VulkanRenderer::Impl {
         const bool minimized = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0u;
         bool wanted =
             settings::current().mouse && game_input && !pointer_free && !minimized && (focused || scripted_input);
-#if defined(__ANDROID__)
-        // A phone has no mouse to capture until one is actually used.
-        wanted = wanted && real_mouse_seen;
-#endif
         if (wanted == mouse_captured) return;
         mouse_captured = wanted;
         // A scripted run never takes the real pointer from the person at the machine.
@@ -1927,20 +1804,6 @@ struct VulkanRenderer::Impl {
             std::cout << "[pad] SDL_OpenGamepad failed: " << SDL_GetError() << "\n";
             return;
         }
-#if defined(__ANDROID__)
-        // Android reports a keyboard with arrow keys (the emulator's qwerty2,
-        // many tablets' keyboards) as a D-pad device, and SDL lists it as a
-        // gamepad. It has no sticks; taking it as the pad would leave a real
-        // controller connected later unused. Its keys still reach the game
-        // through the keyboard.
-        if (SDL_GetNumJoystickAxes(SDL_GetGamepadJoystick(device)) <= 0) {
-            const char *skipped = SDL_GetGamepadName(device);
-            std::cout << "[pad] " << (skipped != nullptr ? skipped : "gamepad")
-                      << " has no sticks (a keyboard's D-pad), ignored\n";
-            SDL_CloseGamepad(device);
-            return;
-        }
-#endif
         pads.emplace_back(id, device);
         // The virtual pad of MHP3RD_INPUT_SCRIPT takes over from a real one,
         // so a controller within reach does not steal a scripted run.
@@ -2073,28 +1936,6 @@ struct VulkanRenderer::Impl {
     bool create_swapchain(std::string &error);
     void destroy_swapchain_views();
     void recreate_swapchain();
-#if defined(__ANDROID__)
-    // Android takes the window's surface away while the app is in the
-    // background (the home screen, a system picker) and gives a new one when
-    // it returns: nothing is presented in between, and the Vulkan surface and
-    // swapchain are made again for the new one.
-    // Set from SDL's event watch, which Android calls on its own thread; one
-    // window, so one pair for the process.
-    static inline std::atomic<bool> surface_lost{};
-    static inline std::atomic<bool> surface_returned{};
-    void reset_surface();
-    // The native window the Vulkan surface was made for. A different one
-    // means Android replaced it while this thread was busy (a system picker
-    // blocks it through the whole pause), so no lifecycle event was seen.
-    void *native_window{};
-    void *current_native_window() const {
-        return SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
-    }
-    void check_native_window() {
-        void *now = current_native_window();
-        if (now != nullptr && now != native_window) surface_returned = true;
-    }
-#endif
     // Marks the swapchain for rebuilding if it no longer suits the surface.
     // On Android a present is suboptimal while the swapchain's transform
     // differs from the display's, and some drivers keep saying so after the
@@ -2103,29 +1944,8 @@ struct VulkanRenderer::Impl {
     // the window's size really changed: once per turn of the phone.
     void check_swapchain() {
         if (!std::exchange(swapchain_check, false) || swapchain == VK_NULL_HANDLE) return;
-#if defined(__ANDROID__)
-        VkSurfaceCapabilitiesKHR capabilities{};
-        if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_device, surface, &capabilities) != VK_SUCCESS) return;
-        int width = 0;
-        int height = 0;
-        SDL_GetWindowSizeInPixels(window, &width, &height);
-        if (capabilities.currentTransform != swapchain_transform ||
-            (width > 0 && height > 0 &&
-                (static_cast<std::uint32_t>(width) != swapchain_extent.width ||
-                    static_cast<std::uint32_t>(height) != swapchain_extent.height)))
-            swapchain_dirty = true;
-#else
         swapchain_dirty = true;
-#endif
     }
-#if defined(__ANDROID__)
-    static bool SDLCALL watch_lifecycle(void *, SDL_Event *event) {
-        if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND || event->type == SDL_EVENT_DID_ENTER_BACKGROUND)
-            surface_lost = true;
-        if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND && surface_lost) surface_returned = true;
-        return true;
-    }
-#endif
     bool create_ui_framebuffers(std::string &error);
     void record_game_blit(VkCommandBuffer commands, VkImage source, VkImage destination);
     // Where record_game_blit puts the game's picture in the swapchain image.
@@ -2359,12 +2179,6 @@ bool VulkanRenderer::initialize(const RendererConfig &config, std::string &error
     }
     SDL_WindowFlags window_flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
     if (player.fullscreen) window_flags |= SDL_WINDOW_FULLSCREEN;
-#if defined(__ANDROID__)
-    // A phone runs the game full screen with the system bars hidden: shown,
-    // they cover the top and bottom of the picture (Android 15 draws apps
-    // under them). The safe area keeps the picture clear of a camera cutout.
-    window_flags |= SDL_WINDOW_FULLSCREEN;
-#endif
     impl.window = SDL_CreateWindow(config.title.c_str(), static_cast<int>(kPspWidth * window_scale),
         static_cast<int>(kPspHeight * window_scale), window_flags);
     if (impl.window == nullptr) {
@@ -2400,10 +2214,6 @@ bool VulkanRenderer::initialize(const RendererConfig &config, std::string &error
     if (portability_enumeration) instance_info.flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
     if (!check(vkCreateInstance(&instance_info, nullptr, &impl.instance), "vkCreateInstance", error)) return false;
 
-#if defined(__ANDROID__)
-    SDL_AddEventWatch(&Impl::watch_lifecycle, &impl);
-    impl.native_window = impl.current_native_window();
-#endif
     if (!SDL_Vulkan_CreateSurface(impl.window, impl.instance, nullptr, &impl.surface)) {
         error = std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError();
         return false;
@@ -3159,13 +2969,6 @@ void VulkanRenderer::Impl::update_display_info() {
 }
 
 void VulkanRenderer::Impl::request_display_rate() {
-#if defined(MHP3RD_ANDROID_APP)
-    auto *native_window = static_cast<ANativeWindow *>(
-        SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
-    const float rate = static_cast<float>(pacing::requested_rate(frame_rate, display_hz));
-    if (android::request_display_frame_rate(native_window, rate))
-        std::cout << "[render] requested Android surface frame rate " << rate << " Hz\n";
-#endif
 }
 
 VkPresentModeKHR VulkanRenderer::Impl::wanted_present_mode() const {
@@ -3195,32 +2998,6 @@ bool VulkanRenderer::Impl::create_swapchain(std::string &error) {
     if (extent.width == 0u || extent.height == 0u) extent = target_extent;
     const VkSurfaceTransformFlagBitsKHR transform = capabilities.currentTransform;
     VkExtent2D image_extent = extent;
-#if defined(__ANDROID__)
-    // A display turned sideways reports a quarter or half turn. The frame is
-    // drawn upright at the window's size and turned by a last pass into
-    // images in the panel's orientation (see UprightImage).
-    swapchain_quarter_turns = transform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR ? 1
-        : transform == VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR                    ? 2
-        : transform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR                    ? 3
-                                                                                  : 0;
-    {
-        int width = 0;
-        int height = 0;
-        SDL_GetWindowSizeInPixels(window, &width, &height);
-        if (width > 0 && height > 0) extent = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
-    }
-    image_extent = swapchain_quarter_turns % 2 == 1 ? VkExtent2D{extent.height, extent.width} : extent;
-    swapchain_image_extent = image_extent;
-    swapchain_transform = transform;
-    // Once per start and per turn of the phone; a run of these in a player's
-    // log (or logcat) means the swapchain is rebuilt over and over.
-    ++swapchain_builds;
-    std::cout << "[render] swapchain " << swapchain_builds << " for " << extent.width << "x" << extent.height
-              << ", surface transform 0x" << std::hex << static_cast<unsigned>(transform) << std::dec
-              << " (a quarter turn x" << swapchain_quarter_turns << ")\n";
-    SDL_Log("Yakumo: swapchain %u for %ux%u, surface transform 0x%x", swapchain_builds, extent.width, extent.height,
-        static_cast<unsigned>(transform));
-#endif
     swapchain_extent = extent;
     update_content_rect();
     present_mode = wanted_present_mode();
@@ -3289,15 +3066,9 @@ bool VulkanRenderer::Impl::create_swapchain(std::string &error) {
         if (!check(vkCreateImageView(device, &view_info, nullptr, &view), "vkCreateImageView", error)) return false;
         swapchain_views.push_back(view);
     }
-#if defined(__ANDROID__)
-    if (swapchain_quarter_turns != 0 && !create_upright_images(error)) return false;
-#endif
     if (ui_render_pass != VK_NULL_HANDLE && !create_ui_framebuffers(error)) return false;
     swapchain_dirty = false;
     update_display_info();
-#if defined(__ANDROID__)
-    log_layout("swapchain");
-#endif
     std::cout << "[render] swapchain " << image_extent.width << "x" << image_extent.height << ", " << count
               << " images, " << present_mode_name(present_mode) << ", " << format_name(swapchain_format)
               << (composite != VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR ? ", composite alpha " + std::to_string(composite)
@@ -3311,33 +3082,8 @@ void VulkanRenderer::Impl::destroy_swapchain_views() {
     ui_framebuffers.clear();
     for (VkImageView view : swapchain_views) vkDestroyImageView(device, view, nullptr);
     swapchain_views.clear();
-#if defined(__ANDROID__)
-    destroy_upright_images();
-#endif
 }
 
-#if defined(__ANDROID__)
-void VulkanRenderer::Impl::reset_surface() {
-    surface_returned = false;
-    vkDeviceWaitIdle(device);
-    destroy_swapchain_views();
-    if (swapchain != VK_NULL_HANDLE) vkDestroySwapchainKHR(device, swapchain, nullptr);
-    swapchain = VK_NULL_HANDLE;
-    if (surface != VK_NULL_HANDLE) vkDestroySurfaceKHR(instance, surface, nullptr);
-    surface = VK_NULL_HANDLE;
-    if (!SDL_Vulkan_CreateSurface(window, instance, nullptr, &surface)) {
-        std::cout << "[render] cannot make the window's surface again: " << SDL_GetError() << "\n";
-        return;
-    }
-    surface_lost = false;
-    native_window = current_native_window();
-    std::string error;
-    if (!create_swapchain(error))
-        std::cout << "[render] cannot recreate the swapchain: " << error << "\n";
-    else
-        std::cout << "[render] surface made again after the app returned\n";
-}
-#endif
 
 void VulkanRenderer::Impl::recreate_swapchain() {
     // A minimised window has no area to present to; keep the old swapchain
@@ -3358,225 +3104,9 @@ void VulkanRenderer::Impl::recreate_swapchain() {
         ImGui_ImplVulkan_SetMinImageCount(swapchain_min_images);
 }
 
-#if defined(__ANDROID__)
-// The pass that turns the upright frame into a swapchain image, created the
-// first time a sideways display needs it.
-bool VulkanRenderer::Impl::create_rotation_pipeline(std::string &error) {
-    if (rotate_pipeline != VK_NULL_HANDLE) return true;
-    VkAttachmentDescription attachment{};
-    attachment.format = swapchain_format;
-    attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    VkAttachmentReference reference{0u, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-    VkSubpassDescription subpass{};
-    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    subpass.colorAttachmentCount = 1u;
-    subpass.pColorAttachments = &reference;
-    VkRenderPassCreateInfo pass_info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    pass_info.attachmentCount = 1u;
-    pass_info.pAttachments = &attachment;
-    pass_info.subpassCount = 1u;
-    pass_info.pSubpasses = &subpass;
-    if (!check(vkCreateRenderPass(device, &pass_info, nullptr, &rotate_render_pass), "vkCreateRenderPass", error))
-        return false;
-
-    VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    sampler_info.magFilter = VK_FILTER_NEAREST;
-    sampler_info.minFilter = VK_FILTER_NEAREST;
-    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if (!check(vkCreateSampler(device, &sampler_info, nullptr, &rotate_sampler), "vkCreateSampler", error))
-        return false;
-
-    VkDescriptorSetLayoutBinding binding{};
-    binding.binding = 0u;
-    binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    binding.descriptorCount = 1u;
-    binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    set_info.bindingCount = 1u;
-    set_info.pBindings = &binding;
-    if (!check(vkCreateDescriptorSetLayout(device, &set_info, nullptr, &rotate_set_layout),
-            "vkCreateDescriptorSetLayout", error))
-        return false;
-    // A set per swapchain image. Android decides how many images a
-    // swapchain has, so the pools grow with it.
-    if (!upright_sets.create(DescriptorPools::vulkan(device, rotate_set_layout),
-            DescriptorPools::from_environment(
-                {"pre-rotation sets", {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1u}}, 8u, 8u}),
-            error))
-        return false;
-
-    VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT, 0u, sizeof(std::int32_t)};
-    VkPipelineLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layout_info.setLayoutCount = 1u;
-    layout_info.pSetLayouts = &rotate_set_layout;
-    layout_info.pushConstantRangeCount = 1u;
-    layout_info.pPushConstantRanges = &push;
-    if (!check(vkCreatePipelineLayout(device, &layout_info, nullptr, &rotate_layout), "vkCreatePipelineLayout", error))
-        return false;
-
-    const auto create_shader = [&](const std::uint32_t *code, std::size_t size, VkShaderModule &module) {
-        VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        info.codeSize = size;
-        info.pCode = code;
-        return check(vkCreateShaderModule(device, &info, nullptr, &module), "vkCreateShaderModule", error);
-    };
-    if (!create_shader(kRotateVertexShader, sizeof(kRotateVertexShader), rotate_vertex)) return false;
-    if (!create_shader(kRotateFragmentShader, sizeof(kRotateFragmentShader), rotate_fragment)) return false;
-    std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
-    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = rotate_vertex;
-    stages[0].pName = "main";
-    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stages[1].module = rotate_fragment;
-    stages[1].pName = "main";
-    VkPipelineVertexInputStateCreateInfo vertex_input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
-    viewport.viewportCount = 1u;
-    viewport.scissorCount = 1u;
-    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-    raster.polygonMode = VK_POLYGON_MODE_FILL;
-    raster.cullMode = VK_CULL_MODE_NONE;
-    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    raster.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-    VkPipelineColorBlendAttachmentState blend_attachment{};
-    blend_attachment.colorWriteMask =
-        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount = 1u;
-    blend.pAttachments = &blend_attachment;
-    const std::array<VkDynamicState, 2> dynamic_states{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamic_states.size());
-    dynamic.pDynamicStates = dynamic_states.data();
-    VkGraphicsPipelineCreateInfo pipeline_info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-    pipeline_info.stageCount = static_cast<std::uint32_t>(stages.size());
-    pipeline_info.pStages = stages.data();
-    pipeline_info.pVertexInputState = &vertex_input;
-    pipeline_info.pInputAssemblyState = &assembly;
-    pipeline_info.pViewportState = &viewport;
-    pipeline_info.pRasterizationState = &raster;
-    pipeline_info.pMultisampleState = &multisample;
-    pipeline_info.pColorBlendState = &blend;
-    pipeline_info.pDynamicState = &dynamic;
-    pipeline_info.layout = rotate_layout;
-    pipeline_info.renderPass = rotate_render_pass;
-    return check(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1u, &pipeline_info, nullptr, &rotate_pipeline),
-        "vkCreateGraphicsPipelines", error);
-}
-
-bool VulkanRenderer::Impl::create_upright_images(std::string &error) {
-    if (!create_rotation_pipeline(error)) return false;
-    upright_images.resize(swapchain_images.size());
-    for (std::size_t i = 0; i < upright_images.size(); ++i) {
-        UprightImage &upright = upright_images[i];
-        if (!create_image(swapchain_extent.width, swapchain_extent.height, swapchain_format,
-                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                upright.image, upright.memory, upright.view, VK_IMAGE_ASPECT_COLOR_BIT, error))
-            return false;
-        upright.set = upright_sets.allocate(error);
-        if (upright.set == VK_NULL_HANDLE) return false;
-        VkDescriptorImageInfo image_info{rotate_sampler, upright.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        write.dstSet = upright.set;
-        write.descriptorCount = 1u;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        write.pImageInfo = &image_info;
-        vkUpdateDescriptorSets(device, 1u, &write, 0u, nullptr);
-        VkFramebufferCreateInfo framebuffer_info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-        framebuffer_info.renderPass = rotate_render_pass;
-        framebuffer_info.attachmentCount = 1u;
-        framebuffer_info.pAttachments = &swapchain_views[i];
-        framebuffer_info.width = swapchain_image_extent.width;
-        framebuffer_info.height = swapchain_image_extent.height;
-        framebuffer_info.layers = 1u;
-        if (!check(vkCreateFramebuffer(device, &framebuffer_info, nullptr, &upright.rotate_framebuffer),
-                "vkCreateFramebuffer", error))
-            return false;
-    }
-    std::cout << "[render] pre-rotating a quarter turn x" << swapchain_quarter_turns << " into "
-              << swapchain_image_extent.width << "x" << swapchain_image_extent.height << "\n";
-    return true;
-}
-
-void VulkanRenderer::Impl::destroy_upright_images() {
-    for (UprightImage &upright : upright_images) {
-        if (upright.rotate_framebuffer != VK_NULL_HANDLE)
-            vkDestroyFramebuffer(device, upright.rotate_framebuffer, nullptr);
-        upright_sets.free(upright.set);
-        if (upright.view != VK_NULL_HANDLE) vkDestroyImageView(device, upright.view, nullptr);
-        if (upright.image != VK_NULL_HANDLE) vkDestroyImage(device, upright.image, nullptr);
-        if (upright.memory != VK_NULL_HANDLE) vkFreeMemory(device, upright.memory, nullptr);
-    }
-    upright_images.clear();
-}
-
-void VulkanRenderer::Impl::destroy_rotation_pipeline() {
-    destroy_upright_images();
-    if (rotate_pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, rotate_pipeline, nullptr);
-    if (rotate_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, rotate_layout, nullptr);
-    upright_sets.destroy();
-    if (rotate_set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, rotate_set_layout, nullptr);
-    if (rotate_sampler != VK_NULL_HANDLE) vkDestroySampler(device, rotate_sampler, nullptr);
-    if (rotate_vertex != VK_NULL_HANDLE) vkDestroyShaderModule(device, rotate_vertex, nullptr);
-    if (rotate_fragment != VK_NULL_HANDLE) vkDestroyShaderModule(device, rotate_fragment, nullptr);
-    if (rotate_render_pass != VK_NULL_HANDLE) vkDestroyRenderPass(device, rotate_render_pass, nullptr);
-    rotate_pipeline = VK_NULL_HANDLE;
-    rotate_layout = VK_NULL_HANDLE;
-    rotate_set_layout = VK_NULL_HANDLE;
-    rotate_sampler = VK_NULL_HANDLE;
-    rotate_vertex = VK_NULL_HANDLE;
-    rotate_fragment = VK_NULL_HANDLE;
-    rotate_render_pass = VK_NULL_HANDLE;
-}
-
-// Turns the finished upright frame into the swapchain image, which the pass
-// leaves ready to present.
-void VulkanRenderer::Impl::record_rotation(VkCommandBuffer commands, std::uint32_t image_index, VkImageLayout layout) {
-    const UprightImage &upright = upright_images[image_index];
-    transition(commands, upright.image, layout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    pass.renderPass = rotate_render_pass;
-    pass.framebuffer = upright.rotate_framebuffer;
-    pass.renderArea = {{0, 0}, swapchain_image_extent};
-    vkCmdBeginRenderPass(commands, &pass, VK_SUBPASS_CONTENTS_INLINE);
-    const VkViewport viewport{0.0f, 0.0f, static_cast<float>(swapchain_image_extent.width),
-        static_cast<float>(swapchain_image_extent.height), 0.0f, 1.0f};
-    const VkRect2D scissor{{0, 0}, swapchain_image_extent};
-    vkCmdSetViewport(commands, 0u, 1u, &viewport);
-    vkCmdSetScissor(commands, 0u, 1u, &scissor);
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, rotate_pipeline);
-    vkCmdBindDescriptorSets(
-        commands, VK_PIPELINE_BIND_POINT_GRAPHICS, rotate_layout, 0u, 1u, &upright.set, 0u, nullptr);
-    vkCmdPushConstants(
-        commands, rotate_layout, VK_SHADER_STAGE_VERTEX_BIT, 0u, sizeof(std::int32_t), &swapchain_quarter_turns);
-    vkCmdDraw(commands, 3u, 1u, 0u, 0u);
-    vkCmdEndRenderPass(commands);
-}
-#endif
 
 bool VulkanRenderer::Impl::create_ui_framebuffers(std::string &error) {
     std::vector<VkImageView> views = swapchain_views;
-#if defined(__ANDROID__)
-    if (prerotated()) {
-        views.clear();
-        for (const UprightImage &upright : upright_images) views.push_back(upright.view);
-    }
-#endif
     for (VkImageView view : views) {
         VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
         info.renderPass = ui_render_pass;
@@ -3645,13 +3175,6 @@ void VulkanRenderer::Impl::record_game_blit(VkCommandBuffer commands, VkImage so
 // interface, then submit and present.
 void VulkanRenderer::Impl::submit_and_present(
     VkCommandBuffer commands, VkFence fence, VkImage source, bool game_frame, bool main_frame) {
-#if defined(__ANDROID__)
-    check_native_window();
-    if (surface_returned) reset_surface();
-    // No window to show it in: the frame is recorded and finished, not shown
-    // (an image acquired before the window went is still given back).
-    if (!surface_lost)
-#endif
         if (!acquired_image) {
             check_swapchain();
             if (swapchain_dirty || swapchain == VK_NULL_HANDLE) recreate_swapchain();
@@ -3677,18 +3200,12 @@ void VulkanRenderer::Impl::submit_and_present(
         acquired = VK_SUCCESS;
         acquired_image.reset();
     } else if (has_content && swapchain != VK_NULL_HANDLE
-#if defined(__ANDROID__)
-        && !surface_lost
-#endif
     ) {
         const perf::Clock::time_point acquire_start = perf::Clock::now();
         acquired = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, acquire, VK_NULL_HANDLE, &image_index);
         perf::add_wait_time(perf::Clock::now() - acquire_start, perf::Stall::Acquire);
         if (acquired == VK_ERROR_OUT_OF_DATE_KHR) swapchain_dirty = true;
         if (acquired == VK_SUBOPTIMAL_KHR) swapchain_check = true;
-#if defined(__ANDROID__)
-        if (acquired == VK_ERROR_SURFACE_LOST_KHR) surface_returned = true;
-#endif
         if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR && acquired != VK_ERROR_OUT_OF_DATE_KHR &&
             acquired != VK_ERROR_SURFACE_LOST_KHR)
             note_present_failure("vkAcquireNextImageKHR", acquired);
@@ -3698,9 +3215,6 @@ void VulkanRenderer::Impl::submit_and_present(
     breadcrumb(commands, main_frame ? "the frame's copy to the window" : "a present's copy to the window");
     if (can_present) {
         VkImage target = swapchain_images[image_index];
-#if defined(__ANDROID__)
-        if (prerotated() && image_index < upright_images.size()) target = upright_images[image_index].image;
-#endif
         transition(commands, target, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         if (source != VK_NULL_HANDLE) {
             transition(
@@ -3756,11 +3270,6 @@ void VulkanRenderer::Impl::submit_and_present(
                 capture = true;
             }
         }
-#if defined(__ANDROID__)
-        if (prerotated() && image_index < upright_images.size())
-            record_rotation(commands, image_index, layout);
-        else
-#endif
             transition(commands, target, layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
     vkEndCommandBuffer(commands);
@@ -3797,9 +3306,6 @@ void VulkanRenderer::Impl::submit_and_present(
         perf::add_wait_time(present_wait, perf::Stall::Present);
         if (presented == VK_ERROR_OUT_OF_DATE_KHR) swapchain_dirty = true;
         if (presented == VK_SUBOPTIMAL_KHR) swapchain_check = true;
-#if defined(__ANDROID__)
-        if (presented == VK_ERROR_SURFACE_LOST_KHR) surface_returned = true;
-#endif
         if (presented != VK_SUCCESS && presented != VK_SUBOPTIMAL_KHR && presented != VK_ERROR_OUT_OF_DATE_KHR &&
             presented != VK_ERROR_SURFACE_LOST_KHR)
             note_present_failure("vkQueuePresentKHR", presented);
@@ -5710,11 +5216,6 @@ bool VulkanRenderer::pump_events() {
             impl_->update_content_rect();
             impl_->resize_now = true;
         }
-#if defined(__ANDROID__)
-        if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) impl_->log_layout("pixel size changed");
-        if (event.type == SDL_EVENT_DISPLAY_ORIENTATION) impl_->log_layout("display orientation");
-        if (event.type == SDL_EVENT_WINDOW_SAFE_AREA_CHANGED) impl_->log_layout("safe area changed");
-#endif
         // The mouse, while captured for the game. Releases always count.
         // Touches also arrive as mouse events and never reach the game as a mouse.
         if ((event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which != SDL_TOUCH_MOUSEID) ||
@@ -6342,9 +5843,6 @@ void VulkanRenderer::set_window_scale(std::uint32_t scale) {
 
 void VulkanRenderer::set_fullscreen(bool fullscreen) {
     if (!impl_ || impl_->window == nullptr) return;
-#if defined(__ANDROID__)
-    fullscreen = true;
-#endif
     SDL_SetWindowFullscreen(impl_->window, fullscreen);
     impl_->swapchain_dirty = true;
 }
@@ -8116,11 +7614,6 @@ bool VulkanRenderer::Impl::present_between(const pacing::PresentClock::Present &
     // An image first, waiting at most 3 ms for one: when the display has
     // none free (it refreshes slower than the presents come), this present
     // is dropped rather than hold the game until the next refresh.
-#if defined(__ANDROID__)
-    check_native_window();
-    if (surface_returned) reset_surface();
-    if (surface_lost) return false;
-#endif
     check_swapchain();
     if (swapchain_dirty || swapchain == VK_NULL_HANDLE) recreate_swapchain();
     if (swapchain == VK_NULL_HANDLE) return false;
@@ -8132,9 +7625,6 @@ bool VulkanRenderer::Impl::present_between(const pacing::PresentClock::Present &
     perf::add_wait_time(perf::Clock::now() - acquire_start, perf::Stall::Acquire);
     if (acquired == VK_ERROR_OUT_OF_DATE_KHR) swapchain_dirty = true;
     if (acquired == VK_SUBOPTIMAL_KHR) swapchain_check = true;
-#if defined(__ANDROID__)
-    if (acquired == VK_ERROR_SURFACE_LOST_KHR) surface_returned = true;
-#endif
     if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
         ++stats.blocked;
         if (account) perf::add_render_time(Clock::now() - start);
@@ -9038,9 +8528,6 @@ void VulkanRenderer::shutdown() {
     if (impl.ui_ready && ImGui::GetCurrentContext() != nullptr) ImGui_ImplVulkan_Shutdown();
     impl.ui_ready = false;
     impl.destroy_swapchain_views();
-#if defined(__ANDROID__)
-    impl.destroy_rotation_pipeline();
-#endif
     if (impl.ui_render_pass != VK_NULL_HANDLE) vkDestroyRenderPass(impl.device, impl.ui_render_pass, nullptr);
     for (auto &[key, texture] : impl.textures) impl.destroy_texture(texture);
     impl.textures.clear();
@@ -9130,9 +8617,6 @@ void VulkanRenderer::shutdown() {
     vkDestroyCommandPool(impl.device, impl.command_pool, nullptr);
     vkDestroySwapchainKHR(impl.device, impl.swapchain, nullptr);
     vkDestroyDevice(impl.device, nullptr);
-#if defined(__ANDROID__)
-    SDL_RemoveEventWatch(&Impl::watch_lifecycle, &impl);
-#endif
     if (impl.surface != VK_NULL_HANDLE) vkDestroySurfaceKHR(impl.instance, impl.surface, nullptr);
     vkDestroyInstance(impl.instance, nullptr);
     if (impl.window != nullptr) SDL_DestroyWindow(impl.window);

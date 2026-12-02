@@ -40,9 +40,6 @@
 #include "save_data/save_transfer.hpp"
 #include "settings/settings.hpp"
 #include "yakumo_version.hpp"
-#if defined(MHP3RD_ANDROID_APP)
-#include "platform/android_fatal.hpp"
-#endif
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -402,7 +399,6 @@ void Menu::video() {
             settings::save();
         }
     }
-#if !defined(__ANDROID__)
     // A phone is always full screen: no window to size.
     {
         const int delta = choice_row("Window Mode", s.fullscreen ? "Fullscreen" : "Window",
@@ -427,7 +423,6 @@ void Menu::video() {
             settings::save();
         }
     }
-#endif
     {
         static const char *const kAspects[] = {"Original", "Stretch", "Fill"};
         const int current = static_cast<int>(s.aspect);
@@ -960,10 +955,7 @@ void Menu::controls() {
             settings::save();
         }
     }
-    // On Android a finger drag drives the analog camera whatever the right
-    // stick does, so the row stays open there.
-    const bool camera =
-        s.right_stick == settings::RightStick::Camera || settings::kPlatform == settings::Platform::Android;
+    const bool camera = s.right_stick == settings::RightStick::Camera;
     {
         RowOptions o = options_for("input.analog_camera",
             "Turn and tilt the quest camera as far as the stick is pushed, instead of the "
@@ -1669,7 +1661,6 @@ void Menu::system() {
         screenshot_path_ = where.empty() ? "Not saved: no game picture yet" : where;
     }
     if (!screenshot_path_.empty()) info_row("Screenshot", screenshot_path_);
-#if !defined(MHP3RD_ANDROID_APP)
     if (button_row("Open the Screenshots Folder", {false, {}, "Show the screenshots in the file manager."})) {
         try {
             std::error_code ec;
@@ -1681,7 +1672,6 @@ void Menu::system() {
             std::cout << "[menu] cannot open the screenshots folder: " << e.what() << "\n";
         }
     }
-#endif
     if (toggle_row("Pause the Game When the Menu Opens", s.menu_pause,
             options_for("ui.menu_pause",
                 "On: the game stops while this menu is open. Off: it keeps running "
@@ -1703,32 +1693,15 @@ void Menu::system() {
         confirm_ = Confirm::Quit;
 
     section("Game Data:");
-#if !defined(MHP3RD_ANDROID_APP)
     if (button_row("Open the Data Folder", {false, {}, "Show Yakumo's data folder in the file manager."})) {
         if (!SDL_OpenURL(folder_url(path_from_utf8(data_dir)).c_str()))
             std::cout << "[menu] cannot open " << data_dir << ": " << SDL_GetError() << "\n";
     }
-#endif
     if (button_row("Set Up Game Data Again…",
             {false, {}, "Choose the disc image again, for example after moving it. The game closes first."}))
         confirm_ = Confirm::Setup;
     texture_pack_data_rows();
 
-#if defined(MHP3RD_ANDROID_APP)
-    // An Android app's data folder is out of the file manager's reach; its
-    // log goes where the player picks instead, to send with a report.
-    (void)data_dir;
-    if (button_row("Save the Log…",
-            {false, {},
-                "Copies Yakumo's logs (this run's, the previous run's, the last "
-                "error's and the logs folder) to a folder you pick, to send with a "
-                "problem report."})) {
-        const auto saved = android::save_logs(install::user_data_directory(),
-            "Yakumo log " + savedata::timestamp_for_path(std::chrono::system_clock::now()));
-        if (saved) saved_log_path() = saved->error.empty() ? saved->where : "Not saved: " + saved->error;
-    }
-    if (!saved_log_path().empty()) info_row("Log", saved_log_path());
-#endif
     section("Saves:");
     save_rows();
 

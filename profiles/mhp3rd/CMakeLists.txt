@@ -95,12 +95,6 @@ if(MHP3RD_RENDERER)
             "kGeFragmentShader=${MHP3RD_PROFILE_DIR}/host/gpu/shaders/ge.frag"
             "kGeFragmentShaderPlain=GE_NO_SPECIALIZATION@${MHP3RD_PROFILE_DIR}/host/gpu/shaders/ge.frag"
             "kGeFragmentShaderPlainAlphaFree=GE_NO_SPECIALIZATION,GE_NO_ALPHA_TEST@${MHP3RD_PROFILE_DIR}/host/gpu/shaders/ge.frag")
-        if(ANDROID)
-            # Pre-rotation of the finished frame for a display turned sideways.
-            list(APPEND MHP3RD_SHADERS
-                "kRotateVertexShader=${MHP3RD_PROFILE_DIR}/host/gpu/shaders/rotate.vert"
-                "kRotateFragmentShader=${MHP3RD_PROFILE_DIR}/host/gpu/shaders/rotate.frag")
-        endif()
         set(MHP3RD_SHADER_SOURCES ${MHP3RD_SHADERS})
         list(TRANSFORM MHP3RD_SHADER_SOURCES REPLACE "^[A-Za-z]+=([A-Z_,]+@)?" "")
         list(REMOVE_DUPLICATES MHP3RD_SHADER_SOURCES)
@@ -263,30 +257,12 @@ target_include_directories(mhp3rd_generated PRIVATE
     "${MHP3RD_PROFILE_DIR}/generated")
 set_target_properties(mhp3rd_generated PROPERTIES JOB_POOL_COMPILE psprecomp_generated)
 
-# An Android app is a shared library, libmain.so, that SDL's Java activity
-# loads and calls; the command-line executable still builds for Android without
-# this and runs from adb shell.
-option(MHP3RD_ANDROID_APP "Build the Android app's libmain.so instead of an executable" OFF)
-if(MHP3RD_ANDROID_APP AND NOT (ANDROID AND MHP3RD_RENDERER))
-    message(FATAL_ERROR "MHP3RD_ANDROID_APP needs the Android NDK toolchain and the renderer (SDL3 and Vulkan)")
-endif()
 set(MHP3RD_PROGRAM_SOURCES
     host/main.cpp
     ${MHP3RD_HOST_SOURCES}
     ${MHP3RD_RENDERER_SOURCES}
     $<TARGET_OBJECTS:mhp3rd_generated>)
-if(MHP3RD_ANDROID_APP)
-    add_library(Yakumo SHARED ${MHP3RD_PROGRAM_SOURCES} host/platform/android_app.cpp
-        host/platform/android_jni.cpp host/platform/android_documents.cpp host/platform/android_performance.cpp
-        host/platform/android_fatal.cpp)
-    target_sources(Yakumo PRIVATE host/platform/android_display.cpp)
-    target_compile_definitions(Yakumo PRIVATE MHP3RD_ANDROID_APP=1)
-    set_target_properties(Yakumo PROPERTIES
-        OUTPUT_NAME main
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-else()
-    add_executable(Yakumo ${MHP3RD_PROGRAM_SOURCES})
-endif()
+add_executable(Yakumo ${MHP3RD_PROGRAM_SOURCES})
 if(WIN32)
     set(MHP3RD_WINDOWS_ICON "${MHP3RD_PROFILE_DIR}/packaging/windows/emblem.ico")
     configure_file(packaging/windows/Yakumo.rc.in Yakumo.rc @ONLY)
@@ -545,40 +521,6 @@ target_link_libraries(mhp3rd_screenshot_tests PRIVATE psprecomp_core Threads::Th
 set_target_properties(mhp3rd_screenshot_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_screenshot_tests COMMAND mhp3rd_screenshot_tests)
-endif()
-
-# Android's fd-based document copy also runs against a synthetic provider on
-# Unix hosts, without JNI or a device. Windows does not provide these fd APIs.
-if(UNIX)
-    add_executable(mhp3rd_android_display_tests
-        tests/android_display_tests.cpp host/platform/android_display.cpp)
-    target_include_directories(mhp3rd_android_display_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
-    target_compile_definitions(mhp3rd_android_display_tests PRIVATE
-        dlopen=yakumo_test_dlopen dlsym=yakumo_test_dlsym)
-    target_link_libraries(mhp3rd_android_display_tests PRIVATE ${CMAKE_DL_LIBS})
-    set_target_properties(mhp3rd_android_display_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-    if(PSPRECOMP_BUILD_TESTS)
-        foreach(scenario success missing_library missing_symbol rejected disabled)
-            add_custom_target(mhp3rd_android_display_${scenario} DEPENDS mhp3rd_android_display_tests)
-            add_test(NAME mhp3rd_android_display_${scenario} COMMAND mhp3rd_android_display_tests ${scenario})
-        endforeach()
-    endif()
-endif()
-
-# Exercise the actual Android JNI adapter against a synthetic JVM function
-# table on desktop hosts. No native Android library or game startup is used.
-if(MHP3RD_RENDERER AND UNIX AND NOT ANDROID)
-    find_package(JNI QUIET)
-    if(JNI_FOUND)
-        add_executable(mhp3rd_android_jni_tests tests/android_jni_tests.cpp host/platform/android_jni.cpp)
-        target_include_directories(mhp3rd_android_jni_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host" ${JNI_INCLUDE_DIRS})
-        target_compile_definitions(mhp3rd_android_jni_tests PRIVATE SDL_PLATFORM_ANDROID=1)
-        target_link_libraries(mhp3rd_android_jni_tests PRIVATE SDL3::Headers)
-        set_target_properties(mhp3rd_android_jni_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-        if(PSPRECOMP_BUILD_TESTS)
-            add_test(NAME mhp3rd_android_jni_tests COMMAND mhp3rd_android_jni_tests)
-        endif()
-    endif()
 endif()
 
 # Fast loading's decision: when a load runs ahead of real time.
@@ -915,20 +857,13 @@ function(mhp3rd_add_overlay meta_path)
     # the runtime state the host already owns.
     target_include_directories(${target} PRIVATE
         "${source_dir}" "${MHP3RD_PROFILE_DIR}/host" "${PROJECT_SOURCE_DIR}/include")
-    if(WIN32 OR APPLE OR MHP3RD_ANDROID_APP)
+    if(WIN32 OR APPLE)
         # Both linkers want the host binary while linking the module: MSVC for
         # its import library, ld64 as the bundle loader. ELF leaves the host
-        # symbols undefined and resolves them when the module is loaded. In an
-        # Android app the host is libmain.so, which the app loads privately,
-        # so the module names it as a dependency to find its symbols.
+        # symbols undefined and resolves them when the module is loaded.
         target_link_libraries(${target} PRIVATE Yakumo)
     else()
         add_dependencies(${target} Yakumo)
-        if(ANDROID)
-            # The NDK links every shared library with --no-undefined; these
-            # leave the host's symbols to the loader like any other ELF.
-            target_link_options(${target} PRIVATE "LINKER:-z,undefs")
-        endif()
     endif()
     if(MSVC)
         target_compile_definitions(${target} PRIVATE PSPRECOMP_IMPORT_HOST_SYMBOLS=1)
@@ -951,10 +886,6 @@ function(mhp3rd_add_overlay meta_path)
         SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}"
         OUTPUT_NAME "${MHP3RD_OVERLAY_PREFIX}"
         LIBRARY_OUTPUT_DIRECTORY "${MHP3RD_OVERLAY_DIR}")
-    if(MHP3RD_ANDROID_APP)
-        # An APK only carries libraries named lib*.so.
-        set_target_properties(${target} PROPERTIES PREFIX "lib")
-    endif()
 endfunction()
 
 file(GLOB MHP3RD_OVERLAY_METADATA CONFIGURE_DEPENDS "${MHP3RD_PROFILE_DIR}/overlays/*/meta.txt")
