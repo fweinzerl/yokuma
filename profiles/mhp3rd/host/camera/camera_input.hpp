@@ -8,7 +8,7 @@
 // Two kinds of source feed it. A rate source (a stick, camera keys) holds a
 // speed until it changes, as a fraction of Camera speed; the port turns that
 // into degrees using the real time between frames, so a push means the same
-// turn per second at any frame rate. A motion source (a mouse, a touch drag)
+// turn per second at any frame rate. A motion source (the mouse)
 // adds degrees directly, once. Every source adds together, and whoever drives
 // the game's camera takes the sum once per camera update.
 //
@@ -16,7 +16,7 @@
 // non-inverted stick or mouse is pushed. Inversion belongs to each source.
 namespace mhp3rd::camera {
 
-enum class Source : std::uint8_t { Stick, Keys, Mouse, Touch, Count };
+enum class Source : std::uint8_t { Stick, Keys, Mouse, Count };
 
 // Held speed from a rate source, each axis -1..1 of Camera speed.
 void set_rate(Source source, float yaw, float pitch);

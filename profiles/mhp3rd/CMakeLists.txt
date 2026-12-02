@@ -136,10 +136,7 @@ if(MHP3RD_RENDERER)
             host/ui/save_screen.cpp
             host/ui/setup_screens.cpp
             host/ui/text_input.cpp
-            host/ui/touch_editor.cpp
             host/ui/hud_editor.cpp
-            host/ui/touch_overlay.cpp
-            host/ui/touch_adaptive.cpp
             host/ui/texture_pack_screen.cpp
             host/ui/widgets.cpp
             third_party/imgui/imgui.cpp
@@ -196,10 +193,6 @@ set(MHP3RD_HOST_SOURCES
     host/input/chords.cpp
     host/input/presets.cpp
     host/input/gamepad_mapping.cpp
-    host/input/adaptive_attack.cpp
-    host/input/touch_adaptive.cpp
-    host/input/touch_geometry.cpp host/input/touch_action.cpp
-    host/input/touch_controls.cpp
     host/gpu/texture_pack.cpp
     host/gpu/texture_pack_import.cpp
     host/gpu/screenshot.cpp
@@ -443,10 +436,6 @@ add_executable(mhp3rd_camera_tests
     host/input/bindings.cpp
     host/input/chords.cpp
     host/input/presets.cpp
-    host/input/adaptive_attack.cpp
-    host/input/touch_adaptive.cpp
-    host/input/touch_geometry.cpp host/input/touch_action.cpp
-    host/input/touch_controls.cpp
     host/platform/utf8_path.cpp)
 target_include_directories(mhp3rd_camera_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
 target_link_libraries(mhp3rd_camera_tests PRIVATE psprecomp_core)
@@ -464,10 +453,6 @@ add_executable(mhp3rd_lock_on_tests
     host/input/bindings.cpp
     host/input/chords.cpp
     host/input/presets.cpp
-    host/input/adaptive_attack.cpp
-    host/input/touch_adaptive.cpp
-    host/input/touch_geometry.cpp host/input/touch_action.cpp
-    host/input/touch_controls.cpp
     host/platform/utf8_path.cpp)
 target_include_directories(mhp3rd_lock_on_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
 target_link_libraries(mhp3rd_lock_on_tests PRIVATE psprecomp_core)
@@ -485,10 +470,6 @@ add_executable(mhp3rd_free_camera_tests
     host/input/bindings.cpp
     host/input/chords.cpp
     host/input/presets.cpp
-    host/input/adaptive_attack.cpp
-    host/input/touch_adaptive.cpp
-    host/input/touch_geometry.cpp host/input/touch_action.cpp
-    host/input/touch_controls.cpp
     host/app_paths.cpp
     host/platform/utf8_path.cpp)
 target_include_directories(mhp3rd_free_camera_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
@@ -527,10 +508,6 @@ add_executable(mhp3rd_settings_tests
     host/input/bindings.cpp
     host/input/chords.cpp
     host/input/presets.cpp
-    host/input/adaptive_attack.cpp
-    host/input/touch_adaptive.cpp
-    host/input/touch_geometry.cpp host/input/touch_action.cpp
-    host/input/touch_controls.cpp
     host/platform/utf8_path.cpp)
 target_include_directories(mhp3rd_settings_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
 target_link_libraries(mhp3rd_settings_tests PRIVATE psprecomp_core)
@@ -624,19 +601,6 @@ if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_fast_forward_tests COMMAND mhp3rd_fast_forward_tests)
 endif()
 
-# The on-screen touch controls: layout, fingers and the stick's maths.
-add_executable(mhp3rd_touch_tests
-    tests/touch_controls_tests.cpp
-    host/input/adaptive_attack.cpp
-    host/input/touch_adaptive.cpp
-    host/input/touch_geometry.cpp host/input/touch_action.cpp
-    host/input/touch_controls.cpp)
-target_include_directories(mhp3rd_touch_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
-set_target_properties(mhp3rd_touch_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-if(PSPRECOMP_BUILD_TESTS)
-    add_test(NAME mhp3rd_touch_tests COMMAND mhp3rd_touch_tests)
-endif()
-
 # Texture pack import: finding a pack in the layouts packs come in, the
 # checks made before copying, and the copy, swap and backup; and the PSP's DXT
 # block layout. No game data.
@@ -726,21 +690,6 @@ target_include_directories(mhp3rd_monster_state_tests PRIVATE "${MHP3RD_PROFILE_
 set_target_properties(mhp3rd_monster_state_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_monster_state_tests COMMAND mhp3rd_monster_state_tests)
-endif()
-
-# Independent Adaptive touch gesture ownership/timing, without a renderer or game.
-add_executable(mhp3rd_adaptive_attack_tests tests/adaptive_attack_tests.cpp
-    host/input/adaptive_attack.cpp host/input/touch_adaptive.cpp host/input/touch_geometry.cpp host/input/touch_controls.cpp)
-target_include_directories(mhp3rd_adaptive_attack_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
-set_target_properties(mhp3rd_adaptive_attack_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-if(PSPRECOMP_BUILD_TESTS)
-    add_test(NAME mhp3rd_adaptive_attack_tests COMMAND mhp3rd_adaptive_attack_tests)
-    if(Python3_Interpreter_FOUND AND NOT ANDROID)
-        add_custom_target(mhp3rd_touch_icon_assets_tests)
-        add_test(NAME mhp3rd_touch_icon_assets_tests
-            COMMAND "${Python3_EXECUTABLE}" "${MHP3RD_PROFILE_DIR}/tests/touch_icon_tests.py")
-        set_tests_properties(mhp3rd_touch_icon_assets_tests PROPERTIES TIMEOUT 30)
-    endif()
 endif()
 
 # Original game sound options and live music gain on synthetic guest memory.
@@ -879,10 +828,6 @@ add_executable(mhp3rd_path_tests
     host/input/bindings.cpp
     host/input/chords.cpp
     host/input/presets.cpp
-    host/input/adaptive_attack.cpp
-    host/input/touch_adaptive.cpp
-    host/input/touch_geometry.cpp host/input/touch_action.cpp
-    host/input/touch_controls.cpp
     host/install/user_data.cpp
     host/kernel/iso_image.cpp
     host/platform/utf8_path.cpp
@@ -1171,9 +1116,6 @@ if(MHP3RD_RENDERER_TESTS)
     if(PSPRECOMP_BUILD_TESTS)
         add_test(NAME mhp3rd_renderer_ui_tests COMMAND mhp3rd_renderer_ui_tests)
         set_tests_properties(mhp3rd_renderer_ui_tests PROPERTIES TIMEOUT 90)
-        add_custom_target(mhp3rd_touch_ui_tests DEPENDS mhp3rd_renderer_ui_tests)
-        add_test(NAME mhp3rd_touch_ui_tests COMMAND mhp3rd_renderer_ui_tests --touch-controls)
-        set_tests_properties(mhp3rd_touch_ui_tests PROPERTIES TIMEOUT 45)
         add_custom_target(mhp3rd_perf_renderer_tests DEPENDS mhp3rd_renderer_ui_tests)
         add_test(NAME mhp3rd_perf_renderer_tests COMMAND mhp3rd_renderer_ui_tests --perf-overlay)
         set_tests_properties(mhp3rd_perf_renderer_tests PROPERTIES TIMEOUT 45)

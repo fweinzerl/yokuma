@@ -16,10 +16,8 @@
 #include "ui/save_screen.hpp"
 #include "ui/texture_pack_screen.hpp"
 #include "ui/text_input.hpp"
-#include "ui/touch_editor.hpp"
 #include "ui/hud_editor.hpp"
 #include "ui/combat_overlay.hpp"
-#include "ui/touch_overlay.hpp"
 #include "ui/widgets.hpp"
 
 #include "adhoc/client.hpp"
@@ -243,13 +241,6 @@ bool Menu::frame() {
     if (hud_editor_open()) {
         hud_editor_frame(back_);
         if (!hud_editor_open()) focus_next_row();
-        return true;
-    }
-
-    // The touch layout's editor takes the whole screen until it is done.
-    if (touch_editor_open()) {
-        touch_editor_frame(back_);
-        if (!touch_editor_open()) focus_next_row();
         return true;
     }
 
@@ -1087,93 +1078,11 @@ void Menu::controls() {
         }
     }
 
-    section("Touch Screen:");
-    {
-        RowOptions o = options_for("input.touch_controls",
-            "Controls drawn over the game once the screen is touched, in the layout below. "
-            "They hide again when a gamepad or the keyboard is used.");
-        if (toggle_row("On-Screen Controls", s.touch_controls, o)) {
-            s.touch_controls = !s.touch_controls;
-            settings::save();
-        }
-        const auto off = [&](RowOptions options) {
-            if (!s.touch_controls && !options.disabled) {
-                options.disabled = true;
-                options.note = "On-screen controls are off";
-            }
-            return options;
-        };
-        const bool action = s.touch_layout != settings::TouchLayout::Psp;
-        const bool adaptive = s.touch_layout == settings::TouchLayout::Adaptive;
-        static constexpr const char *layouts[] = {"PSP buttons", "Action", "Adaptive"};
-        if (const int delta = choice_row("Layout", layouts[static_cast<int>(s.touch_layout)],
-                off(options_for("input.touch_layout",
-                    "PSP buttons: a stick where the left thumb lands, the face buttons on the "
-                    "right, L and R at the top corners, R3 and a D-pad toggle. Action: large buttons named for what "
-                    "they do (attack, evade, guard, the combined attack), a fixed stick, the "
-                    "item pouch, and swipes for the item bar; every element can be moved, "
-                    "resized and rebound. Adaptive: a floating stick, compact commands, weapon-specific flick "
-                    "attacks for Long Sword, Great Sword, Sword and Shield, Dual Blades and Hammer, and touch "
-                    "interaction with the movable item HUD. Unsupported weapons use ordinary buttons.")))) {
-            s.touch_layout = static_cast<settings::TouchLayout>((static_cast<int>(s.touch_layout) + delta + 3) % 3);
-            settings::save();
-        }
-        if (button_row(adaptive ? "Edit the Adaptive Layout…"
-                    : action    ? "Edit the Action Layout…"
-                                : "Edit the PSP Layout…",
-                off({false, {},
-                    "Move, resize, rebind and hide the selected layout's elements, over "
-                    "the game. Kept on this device."})))
-            open_touch_editor();
-        if (toggle_row("Haptic Feedback", s.touch_haptics,
-                off(options_for("input.touch_haptics",
-                    "A short vibration when a touch button is pressed, a D-pad direction changes or a swipe is "
-                    "taken, where the device can.")))) {
-            s.touch_haptics = !s.touch_haptics;
-            settings::save();
-        }
-        // Optional builds can expose the old setting; normal menus use the screen button and editor.
-#if defined(MHP3RD_SHOW_TOUCH_DPAD_SETTING)
-        RowOptions dpad = off(options_for("input.touch_dpad",
-            "A D-pad at the left edge, for the game's menus, the "
-            "item box and the camera's D-pad controls. Off gives "
-            "its place to the stick."));
-        if (action && !dpad.disabled) {
-            dpad.disabled = true;
-            dpad.note = "For the PSP buttons layout";
-        }
-        if (toggle_row("D-Pad", s.touch_dpad, dpad)) {
-            s.touch_dpad = !s.touch_dpad;
-            s.touch_psp.at(input::touch::PspElement::DPad).shown = s.touch_dpad;
-            settings::save();
-        }
-#endif
-        int opacity = static_cast<int>(std::lround(s.touch_opacity * 100.0f));
-        if (slider_row("Controls Opacity", opacity, 10, 100, 5, "%d%%",
-                off(options_for("input.touch_opacity", "How strongly the on-screen controls are drawn.")))) {
-            s.touch_opacity = static_cast<float>(opacity) / 100.0f;
-            settings::save();
-        }
-        int size = static_cast<int>(std::lround(s.touch_size * 100.0f));
-        if (slider_row("Controls Size", size, 60, 160, 5, "%d%%",
-                off(options_for("input.touch_size", "The size of the on-screen controls.")))) {
-            s.touch_size = static_cast<float>(size) / 100.0f;
-            settings::save();
-        }
-        int speed = static_cast<int>(std::lround(s.touch_camera_speed));
-        if (slider_row("Touch Camera Speed", speed, 30, 720, 10, "%d deg",
-                off(options_for("input.touch_camera_speed",
-                    "Degrees the camera turns for a drag across the height of the screen.")))) {
-            s.touch_camera_speed = static_cast<float>(speed);
-            settings::save();
-        }
-    }
     section("Reset to Defaults:");
     if (button_row("Restore Control Defaults",
             {false, {},
-                "Every gamepad, keyboard, mouse, touch and name setting back to how "
-                "Yakumo ships, with the Default preset. Your own presets and the touch layouts' "
-                "arrangement are kept."})) {
+                "Every gamepad, keyboard, mouse and name setting back to how "
+                "Yakumo ships, with the Default preset. Your own presets are kept."})) {
         const settings::Settings &d = settings::defaults();
         const auto restore = [&](const char *key, auto &value, const auto &fallback) {
             if (settings::overridden_by(key) == nullptr) value = fallback;
@@ -1195,14 +1104,6 @@ void Menu::controls() {
         restore("input.mouse_sensitivity", s.mouse_sensitivity, d.mouse_sensitivity);
         restore("input.invert_mouse_x", s.invert_mouse_x, d.invert_mouse_x);
         restore("input.invert_mouse_y", s.invert_mouse_y, d.invert_mouse_y);
-        restore("input.touch_controls", s.touch_controls, d.touch_controls);
-        restore("input.touch_dpad", s.touch_dpad, d.touch_dpad);
-        s.touch_psp.at(input::touch::PspElement::DPad).shown = s.touch_dpad;
-        restore("input.touch_opacity", s.touch_opacity, d.touch_opacity);
-        restore("input.touch_size", s.touch_size, d.touch_size);
-        restore("input.touch_camera_speed", s.touch_camera_speed, d.touch_camera_speed);
-        restore("input.touch_layout", s.touch_layout, d.touch_layout);
-        restore("input.touch_haptics", s.touch_haptics, d.touch_haptics);
         if (settings::overridden_by("input.preset") == nullptr) settings::choose_preset(s, d.control_preset);
         preset_notice_.clear();
         settings::save();
@@ -2256,73 +2157,6 @@ std::string take_screenshot() {
     return where;
 }
 
-namespace {
-struct AdaptiveWeaponNotice {
-    std::optional<input::touch::AttackProfile> seen;
-    bool open{}, owns_input{};
-};
-AdaptiveWeaponNotice &adaptive_weapon_notice() {
-    static AdaptiveWeaponNotice notice;
-    return notice;
-}
-void update_adaptive_weapon_notice(bool menu) {
-    auto &notice = adaptive_weapon_notice();
-    auto &layer = Layer::get();
-    const auto &player = settings::current();
-    const bool adaptive = player.touch_controls && player.touch_layout == settings::TouchLayout::Adaptive;
-    const auto &controls = layer.renderer().adaptive_touch_controls();
-    const auto profile = controls.weapon_profile();
-    if (!adaptive || input::touch::weapon_profile(profile)) {
-        notice.seen.reset();
-        notice.open = false;
-    } else if (profile == input::touch::AttackProfile::Off) {
-        // Equipment can disappear briefly while loading. Keep a dismissed class
-        // remembered so a scene transition cannot turn into another warning.
-        notice.open = false;
-    } else if (notice.seen != profile) {
-        notice.seen = profile;
-        notice.open = true;
-    }
-    const bool interactive = notice.open && !menu;
-    if (interactive && !notice.owns_input) {
-        layer.renderer().set_game_input(false);
-        layer.set_interactive(true);
-        notice.owns_input = true;
-    } else if (!interactive && notice.owns_input) {
-        if (!menu) {
-            layer.set_interactive(false);
-            layer.renderer().set_game_input(true);
-        }
-        notice.owns_input = false;
-    }
-}
-void draw_adaptive_weapon_notice() {
-    auto &notice = adaptive_weapon_notice();
-    auto &layer = Layer::get();
-    const auto &io = ImGui::GetIO();
-    ImGui::SetNextWindowPos({io.DisplaySize.x * .5f, io.DisplaySize.y * .5f}, ImGuiCond_Always, {.5f, .5f});
-    ImGui::SetNextWindowSize({std::min(io.DisplaySize.x * .9f, layer.font_size() * 25.f), 0}, ImGuiCond_Always);
-    ImGui::SetNextWindowFocus();
-    ImGui::Begin("##adaptive_weapon_notice", nullptr,
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::TextUnformatted("Adaptive Controls");
-    ImGui::Separator();
-    ImGui::PushTextWrapPos();
-    ImGui::Text("Adaptive does not support %s yet. Touch controls for this weapon are hidden during quests.",
-        adaptive_profile_name(*notice.seen));
-    ImGui::TextUnformatted("Choose a supported weapon, or switch to the PSP or Action touch layout in Controls.");
-    ImGui::PopTextWrapPos();
-    if (big_button("Close", ImGui::GetContentRegionAvail().x, true) || layer.take_back()) notice.open = false;
-    ImGui::SetItemDefaultFocus();
-    ImGui::End();
-    if (!notice.open) {
-        notice.owns_input = false;
-        layer.set_interactive(false);
-        layer.renderer().set_game_input(true);
-    }
-}
-} // namespace
-
 void draw_over_game() {
     Layer &layer = Layer::get();
     if (!layer.attached()) return;
@@ -2340,13 +2174,10 @@ void draw_over_game() {
         activation && std::getenv("MHP3RD_NO_GPU_COMPAT_NOTICE") == nullptr)
         gpu_compat_notice() = {activation, Clock::now() + kGpuCompatNoticeTime};
     const bool compat_noted = gpu_compat_notice().activation && Clock::now() < gpu_compat_notice().until;
-    update_adaptive_weapon_notice(menu.has_value());
-    const bool adaptive_notice = !menu && adaptive_weapon_notice().open;
     const double hint_left = menu || settings::current().menu_hint_seen ? -1.0 : hint_seconds_left();
     const bool overlay = network_overlay();
     const bool combat = !menu && !layer.renderer().window_capture_pending() && !gpu::hud::active() &&
         (settings::current().damage_numbers || settings::current().monster_hp != settings::MonsterHp::Off);
-    const bool touch = !menu && layer.renderer().touch_controls_visible();
     const std::string gpu_problem = menu || gpu_problem_seen() ? std::string() : layer.renderer().gpu_problem();
     const camera::FreeCameraStatus free_camera = camera::free_camera_status();
     const bool flying = free_camera.active && !menu && !layer.renderer().window_capture_pending();
@@ -2355,8 +2186,8 @@ void draw_over_game() {
         !note().text.empty() && Clock::now() < note().until && !layer.renderer().window_capture_pending();
     const double hud_note = menu || layer.renderer().window_capture_pending() ? 0.0 : gpu::hud::note_seconds_left();
     const std::optional<std::array<float, 2>> marker = menu ? std::nullopt : lock_on_marker_at();
-    if (hint_left <= 0.0 && !overlay && !menu && !touch && gpu_problem.empty() && !flying && !fast && !noted &&
-        !compat_noted && !adaptive_notice && hud_note <= 0.0 && !marker && !combat)
+    if (hint_left <= 0.0 && !overlay && !menu && gpu_problem.empty() && !flying && !fast && !noted &&
+        !compat_noted && hud_note <= 0.0 && !marker && !combat)
         return;
     layer.begin_frame();
     if (combat) draw_combat_overlay();
@@ -2364,21 +2195,11 @@ void draw_over_game() {
     if (noted) draw_note(note());
     if (compat_noted) draw_gpu_compat_notice(gpu_compat_notice());
     if (flying) draw_free_camera_indicator(free_camera);
-    if (touch) {
-        const settings::Settings &player = settings::current();
-        if (player.touch_layout == settings::TouchLayout::Adaptive)
-            draw_adaptive_controls(layer.renderer().adaptive_touch_controls(), player.touch_opacity, SDL_GetTicks());
-        else if (player.touch_layout == settings::TouchLayout::Action)
-            draw_action_controls(layer.renderer().action_touch_controls(), player.touch_opacity, SDL_GetTicks());
-        else
-            draw_touch_controls(layer.renderer().touch_controls(), player.touch_opacity);
-    }
     if (hint_left > 0.0) draw_hint(hint_left);
     if (!gpu_problem.empty()) draw_gpu_problem(gpu_problem);
     if (overlay) draw_network_overlay();
     if (fast) draw_fast_forward();
     if (hud_note > 0.0) draw_hud_note(hud_note, flying);
-    if (adaptive_notice) draw_adaptive_weapon_notice();
     if (menu && !menu->frame()) {
         const bool quit = menu->quit() || layer.window_closed();
         menu.reset();
@@ -2416,13 +2237,8 @@ bool take_quit_request() {
 bool menu_requested() {
     Layer &layer = Layer::get();
     if (!layer.attached() || text_input_open()) return false;
-    if (adaptive_weapon_notice().open) {
-        if (layer.take_menu_toggle() || layer.take_back()) adaptive_weapon_notice().open = false;
-        return false;
-    }
-    // The on-screen menu button, then Esc or L3+R3.
-    const bool touched = layer.renderer().take_touch_menu();
-    return layer.take_menu_toggle() || touched;
+    // Esc or L3+R3.
+    return layer.take_menu_toggle();
 }
 
 bool run_menu(const std::function<void()> &refresh_game) {

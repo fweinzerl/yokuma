@@ -4,9 +4,6 @@
 #include "input/bindings.hpp"
 #include "input/chords.hpp"
 #include "input/presets.hpp"
-#include "input/touch_action.hpp"
-#include "input/touch_adaptive.hpp"
-#include "input/touch_psp.hpp"
 #include "kernel/fast_forward.hpp"
 
 #include <array>
@@ -40,9 +37,6 @@ enum class MonsterHp { Off, Large, All };
 // (gpu/ui_textures.hpp): as they are, sharp bilinear, or doubled with MMPX.
 enum class UiTextures { Off, Sharp, Mmpx };
 enum class RightStick { Camera, DPad, Off };
-// The on-screen controls' layout: the PSP's buttons (touch_controls.hpp), or
-// the action-style one (touch_action.hpp).
-enum class TouchLayout { Psp, Action, Adaptive };
 // What answers the game when it asks for text such as the hunter's name.
 enum class NameEntry { Keyboard, Fixed };
 // Presents per second. The game makes 30 frames a second; the faster rates
@@ -136,23 +130,6 @@ struct Settings {
     input::Layout controls{input::layout(input::Preset::Default)};
     input::PresetChoice control_preset{input::Preset::Default, {}};
     std::vector<input::UserPreset> user_presets;
-    // On-screen controls for a touch screen, shown once the screen is touched
-    // and hidden again when a gamepad or the keyboard is used.
-    bool touch_controls{true};
-    bool touch_dpad{true};            // the D-pad among them, for the game's menus
-    float touch_opacity{0.5f};        // 0.1-1
-    float touch_size{1.0f};           // 0.6-1.6 of the default size
-    float touch_camera_speed{180.0f}; // degrees the camera turns for a drag across the screen's height
-    TouchLayout touch_layout{TouchLayout::Psp};
-    // Each layout is kept independently on this device, with shared touch feedback.
-    input::touch::ActionLayout touch_action{input::touch::default_action_layout()};
-    input::touch::AdaptiveLayout touch_adaptive{input::touch::default_adaptive_layout()};
-    input::touch::AdaptiveLayout touch_adaptive_hub{
-        input::touch::default_adaptive_layout(input::touch::AdaptiveMode::Hub)};
-    input::touch::AdaptiveLayout touch_adaptive_interface{
-        input::touch::default_adaptive_layout(input::touch::AdaptiveMode::Interface)};
-    input::touch::PspLayout touch_psp{input::touch::default_psp_layout()};
-    bool touch_haptics{true};
     NameEntry name_entry{NameEntry::Keyboard}; // on-screen keyboard, or the name below at once
     std::string name{"Hunter"};                // the fixed name
 
@@ -176,7 +153,7 @@ struct Settings {
     bool backup_reminder{true};  // remind to back up the saves the first time a new release starts
     std::string backup_reminded; // the release that last showed the reminder (savedata::release_of)
 
-    // Quest HUD: independent of touch controls.
+    // Quest HUD.
     gpu::hud::Layout hud;
 
     // Experimental
@@ -187,20 +164,10 @@ struct Settings {
     bool free_camera_hide_hud{true}; // hide the game's HUD while it flies (gpu/game_hud.hpp)
 };
 
-[[nodiscard]] input::touch::AdaptiveLayout &adaptive_layout(Settings &settings, input::touch::AdaptiveMode mode);
-[[nodiscard]] const input::touch::AdaptiveLayout &adaptive_layout(
-    const Settings &settings, input::touch::AdaptiveMode mode);
-
 inline constexpr std::uint32_t kMaxInternalScale = 8u;
 inline constexpr std::uint32_t kMaxWindowScale = 4u;
 inline constexpr std::uint32_t kMaxFontWeight = 2u;
 inline constexpr float kMinMouseSensitivity = 0.01f;
-inline constexpr float kMinTouchOpacity = 0.1f;
-inline constexpr float kMaxTouchOpacity = 1.0f;
-inline constexpr float kMinTouchSize = 0.6f;
-inline constexpr float kMaxTouchSize = 1.6f;
-inline constexpr float kMinTouchCameraSpeed = 30.0f;
-inline constexpr float kMaxTouchCameraSpeed = 720.0f;
 inline constexpr float kMaxMouseSensitivity = 0.99f;
 inline constexpr float kMinFreeCameraSpeed = 10.0f;
 inline constexpr float kMaxFreeCameraSpeed = 20000.0f;

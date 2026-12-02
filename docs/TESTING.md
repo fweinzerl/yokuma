@@ -14,15 +14,11 @@
   supplies separate real-game evidence. Public tests contain no game models,
   archives, saves or performance pass/fail thresholds.
 
-- **Adaptive touch input** (`mhp3rd_adaptive_attack_tests`, settings and renderer/touch UI suites) uses synthetic contacts and actual SDL fingers to check delayed primary selection, four directions, latched gestures, short-tap sampling, one-finger ownership, cancellation, invalid coordinates/timestamps, analog-only lateral output, independent settings/editor resets, layout cycling, weapon-change release and unsupported-weapon fallback. Separate Adaptive arrangement tests cover floating/fixed movement, D-pad hiding without movement loss, item tap/swipe/vertical-camera ownership, FIFO item selection through L + Square/Circle with a quest-rule edge-counting oracle, L preparation counted only on actual game reads, short and repeated taps, rapid swipe reversals/repeats, queue overflow/drain/wrap, release-before-use, kept-open selection without another preparation, pending-input cancellation, independent movement/R input, SDL-to-pad integration, overlapping-button priority, hidden-HUD fallback, moved-HUD cancellation, bounded contacts and short/long/canceled item releases. HUD geometry tests verify window-space mapping, letterboxing, Fill, scaling, offsets and clipping. No game data is used. Visual cap tests check neutral/off-centre starts, recognition feedback, all four directions, latched-direction consistency after reversal, pulse expiry and cancellation without changing PSP input. The touch UI suite captures a six-state selector reference sheet. First gameplay target is Long Sword: check attacks after drawing/sheathing, combos, scene changes, physical touch, menus and multiplayer. Check sideways fade slashes after an attack and the backward fade slash from idle; do not treat combo restrictions as failed gestures. On a physical device also move/scale the item HUD, test tap/swipe input at its new position, hide/show it, switch aspect ratios and verify the fallback and overlapping attack buttons. Synthetic tests do not certify the real quest HUD linkage or touch hardware. Long Sword main-selector availability has bounded transition/window and unknown-state coverage; other weapons retain ordinary fallback. Separate sprint/evade tests cover independent contacts, release, drift, posture changes and custom bindings. Sword and Shield tests cover Select spin, neutral-touch Circle during held movement and its release pulse, cancellation and movement restoration. Drawn SnS item taps and the separate sheath control are checked through the actual SDL pad path, including cancellation, pulse expiry, posture/weapon changes, custom bindings and one-item swipe behavior. Rendered geometry distinguishes the item symbol from sheathing. Shield tests cover larger hit targets, editor geometry, custom scaling, posture/context changes and upward motion retaining guard. Arrow geometry verifies external placement, unavailable-direction suppression, outline contrast and gold selection at low opacity. GS tests cover native kick, upward charge release before the hold threshold, captured guard, independent analog and guarded main input through SDL. Hammer/DB tests also cover unassigned gesture cancellation, captured charge drift and immediate release, sampleable mode taps, separate evade, native movement preservation, state-change cancellation and fixed gesture legends through real SDL/rendering. The six supported profiles have synthetic input coverage; new gameplay still requires device validation. Six deferred classes are checked for hidden Quest controls, rejected gestures, stale-input cancellation and retained village/interface navigation. UI tests exercise their warning and actual Close button. Ranged tests cover actual-read-counted L preparation, one-ammo-per-swipe, cancellation, coating taps, exclusion of attack/evade during selection, aim-camera ownership, moved-HUD independence, posture changes and custom bindings. SDL verifies supported equipment, Bow coating requests and deferred-class warnings; the shared equipment reader still recognizes all twelve identities. Drawer commands are tested for commit-on-release, cancellation and dragging away; hiding the item surface must leave Square reachable. Renderer captures distinguish item use from sheathing on the fallback strip.
-
 - **Equipped weapon state** (`mhp3rd_weapon_state_tests`, `mhp3rd_equipment_models_tests` and `mhp3rd_media_hle_tests`) checks all twelve storage kinds, equipment ID/class changes, unavailable and reloaded characters, exact/truncated memory ranges, read-only behavior and publication through original display flips. No game data is used. Actual weapon changes at the item box, scene transitions, multiplayer and Android gameplay remain manual checks; the separate validated quest-actor posture reader supplies drawn/sheathed state, and validated Long Sword follow-up windows.
 
 - **GPU compatibility notification** (`mhp3rd_gpu_compat_notice_*`) uses the real SDL/Vulkan/ImGui renderer with public triangles. Cases cover explicit On, healthy Auto, Off, automatic fallback after a failed startup self-test or pipeline and after a refused pipeline in play, plain-shader retry under Off, and notification opt-out. Tests inspect rendered text and geometry, input/focus flags, single consumption and expiry; startup notifications are included in diagnostic window captures. The main menu suite verifies the restart marker, performance warning, active-mode description and unchanged runtime mode when editing the saved choice. No game data is needed.
 
 - **Renderer/UI mouse isolation** (`mhp3rd_renderer_ui_tests`) explicitly seeds a previous touch source before clicking a real installed-mod row. Synthetic mouse movement/buttons are tagged before enqueueing, so ImGui's touch-event trickling cannot defer their press/release beyond the two-frame contract. The test asserts the observed press/release and the actual details screen, then imports and replaces public synthetic mod files through the real UI.
-
-- **Editable PSP touch controls** (`mhp3rd_touch_tests`, `mhp3rd_settings_tests` and `mhp3rd_touch_ui_tests`) use synthetic placements and SDL fingers to check safe-area coordinates, relative size percentages across screen shapes/insets, click-versus-drag preservation, visibility, independent PSP/Action settings, combination insertion/removal and capacity, simultaneous button ownership, D-pad toggling and release, virtual R3 button/movement/camera bindings in Camera/D-Pad/Off modes and cancellation, and floating/fixed sticks. The UI mode also exercises both editors and retains a synthetic window capture in the printed temporary directory. These public tests require no game data. Actual Android touch hardware, haptics and gameplay remain separate manual checks.
 
 - **Renderer and UI fixtures** (`mhp3rd_renderer_ui_tests` and its compatibility, legacy and checked variants) use public synthetic frames, guest memory and SDL virtual controllers. Tests select keyboard/gamepad input through SDL events, isolate scripted UI mouse coordinates from the desktop cursor, close mapping-file readers before replacing files on Windows, and configure both SDL and the executable's CRT environment so diagnostic flags reach the real host code. Menu text entry waits at most sixteen frames for queued input to be consumed between editing steps; disabling mouse interaction alone does not prevent cursor events from delaying ImGui's keyboard/text queue. The menu checks include returning from Layered Armor to QoL without closing the menu, changing the moved settings and editing the hunter name after gamepad navigation. Input-script, UI lifecycle and bounded texture-cache modes share this executable and have separate CTest timeouts. The live-input checks use explicit CRLF and LF bytes to verify complete lines, pending partial input, truncation and quitting on every platform. No game data is required.
 
@@ -234,21 +230,6 @@ For the manual check, unplug the gamepad (or leave it untouched) and play from t
 - With a gamepad, rebind a button under *Gamepad buttons* and a combination such as LB + ○; try the Modern preset (RT attacks, LT guards) and Left-handed (the right stick moves).
 
 With `MHP3RD_TRACE_PAD=1` the console shows `[pad] pointer captured` and `[pad] pointer free` as the pointer changes hands, and the mouse's motion in counts and degrees.
-
-### Touch controls (#174)
-
-`mhp3rd_touch_tests` (CTest) checks both touch layouts without a screen: that the Action layout fits 20:9, 16:9 and tablet shapes with no two elements overlapping, how `settings.ini` spells a placement, that a button presses its PSP buttons (the combined attack △ and ○ in one frame), that the stick, a button and a camera drag work at once, that a thumb slides across the attack cluster, that a quick swipe presses D-pad Left or Right for a moment and a slow drag in the swipe area turns the camera instead, and that hidden and rebound elements behave. On a desktop the input script's `finger`, `hold` and `swipe` steps are a virtual touch screen, and `drag` moves the menu's pointer as a touch does (see `host/ui/input_script.hpp`).
-
-On a phone, with Controls → Touch screen → *Layout* set to Action, in a quest:
-
-- Move with the stick while attacking and turning the camera with another finger; hold R (Guard) and attack; tap the combined attack button and see the combined attack come out at once.
-- Evade, sheathe with □, open the item pouch with L and scroll the item bar with quick swipes left and right in the area above the middle; a slow drag there turns the camera.
-- Pause opens Yakumo's menu; Start and Select open the game's.
-- *Edit the action layout…*: move, resize, rebind (for example Special to R + △) and hide elements, change the opacity and haptic feedback, leave and come back, restart the app: the layout is as you left it. *Reset the whole layout* brings the first one back.
-- In both layouts, R3 starts in the bottom-right corner; the Action button shows a crosshair. Check its gamepad assignment, default lock-on on release, drag-away cancellation and hiding in the editor. On an Android device, enable/disable Haptic Feedback for each layout and check button presses and PSP D-pad direction changes; holding still, moving the stick or dragging the camera should not repeat vibration.
-- The ordinary Controls menu has no D-Pad switch. Hide/show the PSP D-pad with its screen button and its editor's Shown option, then save/restart: the visibility agrees in both places and no old direction remains pressed. Restore Control Defaults and Reset the whole layout restore the default visible D-pad. Optional builds can retain the old menu row with the `MHP3RD_SHOW_TOUCH_DPAD_SETTING` compile definition; its underlying setting and runtime functionality remain available in normal builds.
-- Rotate the phone and come back from the background: the layout stays clear of the cutout and the game's health, sharpness and item bar.
-- Set *Layout* back to PSP buttons: the old layout is unchanged.
 
 ### Android display refresh (#295)
 
@@ -535,13 +516,11 @@ parser as a replacement compiler frontend.
 
 - `mhp3rd_texture_pack_tests`: legacy `quick` hash vectors and row boundaries, compatible PSP/HD game mappings and override priority, arbitrary selected folder names, rejection of unrelated game lists, and installed-pack deletion with preservation of saves, backups and external folders. A linked installed directory is rejected where the platform permits creating a test symlink.
 - `mhp3rd_input_tests`: mouse-wheel binding names/chords, fractional steps, opposite directions, bounded queues, invalid deltas and release/reset timing. Renderer/UI tests also capture actual SDL wheel events with modifiers and flipped direction.
-- `mhp3rd_touch_tests`: Action D-pad show/hide, direction changes, simultaneous attack input, hidden-direction release and edit-time visibility. Both touch editors still use their independent saved layouts.
 - `mhp3rd_renderer_ui_tests`: cancelling and confirming pack removal, renderer hold/reload and external-pack preservation; mouse and touch tab dragging without accidental selection or automatic snap-back.
 - Manual: import a legacy `quick` pack and a compatible `ULJM05800` pack, inspect known replaced textures, remove only the installed copy and restart. Bind wheel directions to gameplay actions and try individual and rapid steps. On Android, toggle and reposition the Action D-pad while holding another control, restart to check visibility persistence, and drag the menu tabs in both orientations. Synthetic tests do not establish actual Android touch or haptic behavior.
 
 The font-spacing contracts in `mhp3rd_kernel_hle_tests` use an independently authored narrow glyph with Latin, Cyrillic and Japanese mappings. They verify wider half-width ink, unchanged full-width metrics/line height, cell bounds, bitmap/metric agreement, Sharp Text cell generation and the diagnostic opt-out. Manual comparisons must use the same font, text, internal resolution and game frame.
 
-- Menu navigation and touch geometry: the renderer/UI and touch suites use real SDL fingers, touch-emulated mouse events and synthetic keyboard/pointer input. They check comfortable rows, stable geometry across input-source changes, visible scrollbars, low-window Close Menu bounds, cancelled drags, tap-to-resume, child Back versus whole-menu header close, per-tab scroll restoration, descriptive child paths, the Free Camera-only control guide without toggling the setting, ordinary rows without duplicate help buttons, modal shortcut blocking, vertical-versus-horizontal slider intent and bounded momentum. Density contracts cover framebuffer conversion, phone-height limits and invalid scale observations; a landscape-phone render checks that at least five option rows fit and touch tabs have no horizontal scrollbar. Tab dragging and touch-arrow taps retain the selected section; wide pointer and touch menus retain their centered width limit and scrollable tabs. Footer regressions cover wrapped keyboard hints in short/portrait/wide windows, a long description with real scrolling and preservation while reading it, and separation from the actions below. Captures retain the actual Vulkan-rendered footer, Free Camera guide and menu. Physical Android display scaling, touch feel, rotation and full gameplay remain manual checks. Compare `MHP3RD_MENU_COMFORT=0` and `MHP3RD_MENU_INERTIA=0` when investigating geometry or momentum regressions.
 
 The three `mhp3rd_renderer_plain_alpha_{normal,legacy,refused}_tests` reuse the
 bounded primitive/opacity contracts in forced compatibility mode. They cover
@@ -550,68 +529,6 @@ and rejection of the optional alpha-free pipeline. The refused case must log
 its fallback to the original plain shader. Public shader-tool tests inspect
 SPIR-V instructions: the alpha-free variant contains neither `OpKill` nor
 specialization constants, while the tested plain variant retains `OpKill`.
-
-### Adaptive context controls
-
-`mhp3rd_control_context_tests` covers validated task headers, missing/malformed
-pointers, hub/quest interface states, validated result overlays, stale/unrelated
-and truncated result headers, return to gameplay and snapshot refresh using
-synthetic RAM. Real SDL tests exercise result-driven Interface selection, clearing
-a captured Bow Arc Shot without confirming the UI, ordinary confirmation and
-clean combat input in the next quest. Adaptive gesture tests cover one item selection per contact,
-mode transitions, queued-input cancellation and ordinary interface buttons.
-Settings and real renderer/UI tests exercise independent context layouts,
-manual interface override and editor profile selection.
-
-On a device, check title/character selection, village walking, NPC conversations,
-Start, home storage, quest counter and Smithy, then quest Start and supplies.
-Finish a quest, navigate rewards and the save prompt, then repeat with Abandon.
-Check village movement and a new gathering quest without a large monster: neither
-may retain the result layout. Close each menu and verify the gameplay controls return with no held input.
-Check a long item swipe and reversal selects only one item; lift for another.
-Resize/reposition controls in each context and restart to check persistence.
-Android touch, haptics and unrecorded game dialogs need manual verification.
-
-
-### Adaptive icon and compact-control checks
-
-Run `python3 profiles/mhp3rd/tests/touch_icon_tests.py` to validate both public
-SVG manifests, deterministic runtime geometry, semantic colors and rejected
-unsupported geometry. `mhp3rd_adaptive_attack_tests` exercises the six supported weapon
-profiles, charge/guard release, independent guard ownership, cancellation,
-compact command dismissal, utility pulses and portrait bounds. Renderer touch
-checks publish equipment through real SDL input and retain an in-backend weapon
-icon capture under `--touch-controls`. Manual scenarios still need real weapons:
-try Great Sword hold/release; Sword and Shield guard, guarded attacks and item
-use; Dual Blades normal/demon attacks; Hammer charge/release; transitions through
-menus and areas; saved custom layouts and hidden/moved item HUD. Android
-multi-touch, readability, haptics and multiplayer need target-device checks.
-
-### Adaptive compact movement regression
-
-`mhp3rd_adaptive_attack_tests` covers separate immediate sprint and evade,
-release/cancellation, secondary ownership, posture changes, custom/hidden controls,
-free-space camera tap timing, out-and-back drags, item-to-camera gestures and the
-compact comparison switch. `mhp3rd_touch_ui_tests` captures the sheathed layout.
-On a phone, verify moving + sprint + separate evade, immediate draw,
-sheathing, and camera drag/tap in both village and quest. Synthetic Windows tests do
-not establish Android ergonomics or the game's animation acceptance timing.
-
-### Adaptive comfort and editor regression
-
-The adaptive input suite checks bounded padding for small controls, visible-button
-priority over a neighbour's padding, a single free-space camera owner, independent
-movement/attack contacts, reacquisition after release and item/aim camera arbitration.
-Touch UI checks cycle the six supported weapon previews without changing equipment or
-saved placements. They drag a control across the screen centre, verify that the
-panel stays fixed and ignores pointer input, and restore interactivity on release.
-Captures cover the single-piece D-pad (idle, held, diagonal and low opacity),
-weapon preview, selected-control help and the translucent drag panel.
-
-On a phone, check the smallest utility buttons, diagonal D-pad motion, two-thumb
-movement and combat, camera drags with a second finger, and editing underneath
-the panel. The synthetic suite does not validate physical comfort or Android
-multitouch delivery.
 
 ### Long Sword transition availability
 
@@ -630,57 +547,3 @@ evade, sheathe/draw, area changes and menus. Compare with
 manual requirements. Private frame recordings/replay stay outside Git.
 
 
-## Adaptive Bow aim toggle
-
-The adaptive input suite covers scope tap/drag cancellation, latched aim without
-charging, the main/left shared fire owner, short taps counted by guest reads,
-independent camera drags, cancel-before-release ordering, context/posture resets,
-custom bindings and the held-R comparison switch. The SDL renderer suite checks
-left-fire plus free-camera input, menu recovery and outside-aim up/down mapping.
-Rendered geometry checks require a visible up chevron on both aimed fire sticks,
-at rest and during Arc Shot, and no down/side hints. The reference capture shows
-the moved main/left caps; unit tests cover movement before recognition, isolation
-from the unused control, latching and return to each edited centre on lift.
-Both fire controls have upward Arc Shot regressions: native charge is preserved,
-short/subthreshold/downward/diagonal drags do not become Arc Shot, a second finger
-cannot steal the charge, a reversed recognized gesture stays latched, UI polls
-cannot consume pending input, and cancellation/results clear Circle. Outside aim,
-up sends Circle, down is unassigned (including after lift), and a charged upward swipe keeps
-Triangle while adding Circle, with no extra release pulse.
-The native pointer-aim fixture runs for both mouse and touch sources.
-`adaptive-bow-toggle.bmp` captures the ordinary selector, aimed fire surfaces and
-active scope control with synthetic backgrounds.
-
-On Android, draw a Bow in a quest and tap the scope button. Drag free space on
-the right while holding the left fire button; aim must move on both axes. Release
-to shoot, then repeat using the main fire button. A second fire contact must not
-release the first contact's charge. While holding each fire button, charge and
-swipe upward: native Arc Shot must activate when the game permits it. Tap the
-scope again to exit; check quick up (Circle), ignored down (no coating), and hold
-then up (add Circle without discharging the held Triangle). Check charge cancellation, stamina exhaustion,
-Evade, sheathing, host-menu entry, scene changes and item/coating selection.
-Move/resize/hide the left duplicate in the Quest editor using the Bow preview.
-These native gameplay/physical multitouch checks remain manual; passing public
-synthetic tests does not certify their behavior. Compare with
-`MHP3RD_ADAPTIVE_BOW_TOGGLE=0` when diagnosing a regression.
-
-
-The camera suite also models native Bow vertical priority when both axes are
-requested. It checks that noisy horizontal touch motion is applied each update
-without a later catch-up jump, prediction matches the actual cardinal request,
-equal-axis and shallow diagonals retain both distances, motion stops/reverses, game
-animation gates remain authoritative, and a real mouse regains its prior path.
-The regression failed on the previous direction conversion before the fix.
-On a device, compare horizontal sweeps with slight vertical drift, vertical
-sweeps, diagonals and charging; the automatic test does not certify touch feel.
-
-
-Deferred-weapon regression: equip Hunting Horn, Lance, Gunlance, Switch Axe,
-Light Bowgun and Heavy Bowgun with Adaptive selected. The warning must appear
-immediately when equipping each class in the village or equipment menu, before
-entering a quest. Its Close button must match Yakumo's gold menu buttons. Close
-it; same-class changes, loading gaps and entering a quest must not repeat it.
-In a quest, all touch controls must disappear. Verify village movement/NPC
-interaction and quest menus remain usable. Return to a supported weapon and
-check that movement/attacks restore without old held input. Verify PSP/Action
-and physical keyboard/gamepad control separately on the target device.

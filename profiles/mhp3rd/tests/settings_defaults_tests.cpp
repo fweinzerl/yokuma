@@ -37,7 +37,6 @@ void test_android() {
     check(!android.mouse, "a phone does not capture a mouse");
     check(android.analog_camera && android.right_stick == RightStick::Camera,
         "the analog camera is on, as the touch camera needs");
-    check(android.touch_controls, "the touch controls are on");
     check(android.frame_rate == FrameRate::Fps30 && android.frame_rate_auto, "30 fps, lowered when behind");
     check(android.present_mode == PresentMode::Fifo && android.perf == PerfDisplay::Off,
         "vsync on and no performance overlay");
@@ -357,48 +356,6 @@ void test_performance_modes() {
             "invalid performance modes retain the default");
 }
 
-void test_adaptive_settings() {
-    using namespace mhp3rd::input::touch;
-    for (const auto &[name, mode] : std::initializer_list<std::pair<const char *, TouchLayout>>{
-             {"psp", TouchLayout::Psp}, {"action", TouchLayout::Action}, {"adaptive", TouchLayout::Adaptive}}) {
-        const auto value = from_entries({{"input.touch_layout", name}});
-        check(value.touch_layout == mode && from_entries(to_entries(value)).touch_layout == mode,
-            "all three touch modes round trip with distinct names");
-    }
-    auto edited = from_entries({});
-    edited.touch_layout = TouchLayout::Adaptive;
-    edited.touch_adaptive.at(AdaptiveElement::Attack).x = 0.45f;
-    edited.touch_adaptive.at(AdaptiveElement::Attack).buttons = 0x8000;
-    edited.touch_adaptive.at(AdaptiveElement::DPad).shown = true;
-    edited.touch_adaptive_hub.at(AdaptiveElement::Alternate).x = .30f;
-    edited.touch_adaptive_hub.floating_stick = false;
-    edited.touch_adaptive_interface.at(AdaptiveElement::LeftShoulder).size = .07f;
-    const auto again = from_entries(to_entries(edited));
-    check(again.touch_adaptive_hub == edited.touch_adaptive_hub &&
-            again.touch_adaptive_interface == edited.touch_adaptive_interface,
-        "Village and Interface layouts persist independently of the Quest layout");
-    check(again.touch_adaptive == edited.touch_adaptive && again.touch_action == default_action_layout() &&
-            again.touch_psp == default_psp_layout(),
-        "Adaptive positions/bindings/visibility persist independently");
-    const auto migrated = from_entries({{"input.touch_adaptive.attack", "left 0.5 0.5 0.1 0x8000 1"},
-        {"input.touch_adaptive.dpad", "left 0.2 0.4 0.09 0x0000 0"}});
-    check(
-        migrated.touch_adaptive.at(AdaptiveElement::Attack) == default_adaptive_layout().at(AdaptiveElement::Attack) &&
-            !migrated.touch_adaptive.at(AdaptiveElement::DPad).shown,
-        "prototype migration replaces Action positions while preserving D-pad visibility");
-    edited.touch_adaptive.floating_stick = false;
-    check(!from_entries(to_entries(edited)).touch_adaptive.floating_stick,
-        "fixed movement choice persists independently");
-    const auto bad = from_entries({{"input.touch_adaptive.version", "2"}, {"input.touch_layout", "unknown"},
-        {"input.touch_adaptive.attack", "bad"}, {"input.touch_adaptive.r3", "right 0.075 0.925 0.04 0x2000 1"},
-        {"input.touch_adaptive.pause", "right 0.055 0.08 0.035 0x2000 0"}});
-    check(bad.touch_layout == TouchLayout::Psp &&
-            bad.touch_adaptive.at(AdaptiveElement::Attack) == default_adaptive_layout().at(AdaptiveElement::Attack) &&
-            bad.touch_adaptive.at(AdaptiveElement::R3).buttons == 0 &&
-            bad.touch_adaptive.at(AdaptiveElement::Pause).shown &&
-            bad.touch_adaptive.at(AdaptiveElement::Pause).buttons == 0,
-        "invalid Adaptive settings preserve defaults and cannot remove menu access");
-}
 
 void test_combat_settings() {
     const auto desktop = defaults_for(Platform::Desktop), android = defaults_for(Platform::Android);
@@ -446,7 +403,6 @@ void test_combat_settings() {
 }
 int main() {
     test_combat_settings();
-    test_adaptive_settings();
     {
         using namespace mhp3rd::gpu::hud;
         check(from_entries({}).hud == Layout{} && defaults_for(Platform::Android).hud == Layout{},
@@ -469,55 +425,6 @@ int main() {
         check(clamped.hud.blocks[0].scale == kMaxScale && clamped.hud.blocks[1].scale == kMinScale &&
                 clamped.hud.blocks[1].x == -1.0f && clamped.hud.blocks[1].y == 1.0f,
             "saved HUD values obey supported scale and position limits");
-    }
-    {
-        using namespace mhp3rd::input::touch;
-        Settings edited = from_entries({});
-        edited.touch_psp.floating_stick = false;
-        edited.touch_action.at(Element::DPad) = {Anchor::Left, 0.4f, 0.5f, 0.1f, 0, true};
-        edited.touch_action.at(Element::DpadToggle).shown = false;
-        edited.touch_psp.at(PspElement::Circle) = {Anchor::Left, 0.6f, 0.7f, 0.09f, 0x2200, false};
-        check(add_psp_combo(edited.touch_psp).has_value(), "a PSP combination can be added before saving");
-        edited.touch_psp.at(PspElement::Combo1).shown = false;
-        const auto again = from_entries(to_entries(edited));
-        check(again.touch_psp == edited.touch_psp && again.touch_action == edited.touch_action,
-            "PSP layout, hidden combinations and stick mode round trip independently from Action");
-        const auto legacy = from_entries({});
-        check(legacy.touch_psp == default_psp_layout(), "old settings receive the default editable PSP layout");
-        auto previous = to_entries(legacy);
-        previous.erase("input.touch_psp.version");
-        previous["input.touch_psp.r3"] = "right 0.600 0.190 0.040 0x0000 1";
-        check(from_entries(previous).touch_psp.at(PspElement::R3) == default_psp_layout().at(PspElement::R3),
-            "the old factory R3 placement upgrades to the bottom-right corner");
-        previous["input.touch_psp.version"] = "1";
-        check(from_entries(previous).touch_psp.at(PspElement::R3).y == 0.19f,
-            "a saved explicit R3 placement is not moved again");
-        previous.erase("input.touch_psp.version");
-        previous["input.touch_psp.r3"] = "left 0.300 0.500 0.050 0x0000 1";
-        check(from_entries(previous).touch_psp.at(PspElement::R3).anchor == Anchor::Left,
-            "customized old R3 placements are preserved");
-        previous["input.touch_action.r3"] = "right 0.075 0.925 0.040 0x4000 1";
-        check(from_entries(previous).touch_action.at(Element::R3).buttons == 0,
-            "saved Action R3 bindings cannot inject PSP buttons");
-        for (const bool global : {false, true})
-            for (const bool element : {false, true}) {
-                auto state = to_entries(legacy);
-                state["input.touch_dpad"] = global ? "1" : "0";
-                state["input.touch_psp.dpad"] = format(legacy.touch_psp.at(PspElement::DPad));
-                auto p = legacy.touch_psp.at(PspElement::DPad);
-                p.shown = element;
-                state["input.touch_psp.dpad"] = format(p);
-                const auto visible = from_entries(state);
-                check(visible.touch_dpad == (global && element) &&
-                        visible.touch_psp.at(PspElement::DPad).shown == visible.touch_dpad,
-                    "loaded D-pad flags converge to one visibility state");
-            }
-        const auto invalid = from_entries({{"input.touch_psp.circle", "bad"}, {"input.touch_psp.floating_stick", "bad"},
-            {"input.touch_psp.menu", "left 0.1 0.1 0.04 0x2000 0"}});
-        check(invalid.touch_psp.at(PspElement::Circle) == default_psp_layout().at(PspElement::Circle) &&
-                invalid.touch_psp.floating_stick && invalid.touch_psp.at(PspElement::Menu).shown &&
-                invalid.touch_psp.at(PspElement::Menu).buttons == 0,
-            "invalid PSP values preserve defaults and cannot disable menu access");
     }
     test_performance_modes();
     test_background_settings();

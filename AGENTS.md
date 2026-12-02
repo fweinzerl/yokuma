@@ -21,7 +21,6 @@ Read the documents relevant to the task before changing code, testing, packaging
 | [PROFILE_GUIDE.md](docs/PROFILE_GUIDE.md) | Adding a title profile and keeping game-specific behavior outside the framework |
 | [SOURCE_PROVENANCE.md](docs/SOURCE_PROVENANCE.md) | License boundaries, independently written implementations and third-party notices |
 | [DATA_BIN.md](docs/DATA_BIN.md) | Archive layout, obfuscation, overlay entries, file IDs and mod I/O |
-| [ADAPTIVE_CONTROLS.md](docs/ADAPTIVE_CONTROLS.md) | Compact touch layout proposals, icon assets and interaction/gesture validation gaps |
 | [DEBUG_MENU.md](docs/DEBUG_MENU.md) | Developer tools, command-file automation, guest state and quest testing |
 
 The [profile README](profiles/mhp3rd/README.md) covers player settings, environment variables, controls, saves and networking. For device-specific testing in a developer's environment, also read [LOCAL_TESTING.md](LOCAL_TESTING.md) when present, as described below.

@@ -730,8 +730,8 @@ struct VulkanRenderer::Impl {
         }
     }
     // The part of the window clear of a display cutout, in pixels: the whole
-    // window, except on Android, where a cutout can take an edge. The touch
-    // controls and the performance overlay keep inside it.
+    // window, except on Android, where a cutout can take an edge. The
+    // performance overlay keeps inside it.
     VkRect2D content_rect{};
     // Where the game's picture goes, and the shape Fill gives it: the whole
     // window when the game's 2D interface stays clear of the cutout there,
@@ -1051,7 +1051,6 @@ struct VulkanRenderer::Impl {
     // menu, never locks on too.
     input::TapDetector lock_on_keys_tap;
     input::TapDetector lock_on_pad_tap;
-    input::TapDetector lock_on_touch_tap;
     bool lock_on_pressed{};
     void sample_lock_on(bool focused);
     bool suppress_held{};
@@ -1061,10 +1060,8 @@ struct VulkanRenderer::Impl {
     // sample; what they press, for the game and for the port's own binds.
     input::Resolver keys_resolver;
     input::Resolver pad_resolver;
-    input::Resolver touch_resolver;
     input::PadState typed{};
     input::PadState mapped{};
-    input::PadState touch_mapped{}; // the PSP overlay's virtual R3, using the player's gamepad bindings
     void resolve_bindings(bool focused);
     // L sent ahead of the rest for actions such as Item left, counted in
     // the game's reads of the pad (input::LeadIn).
@@ -1079,310 +1076,7 @@ struct VulkanRenderer::Impl {
     input::WheelInput wheel_input;
     std::uint32_t mouse_buttons{}; // bit n: SDL mouse button n held
     MouseMotion mouse_motion{};
-    // Touch screen: the on-screen controls, in window coordinates.
-    input::touch::Controls touch;
-    input::touch::ActionControls action_touch;
-    input::touch::AdaptiveControls adaptive_touch;
-    std::optional<game::weapon::Equipped> touch_weapon;
-    bool adaptive_interface_forced{};
-    input::touch::Insets touch_insets{};
-    settings::TouchLayout touch_mode{settings::TouchLayout::Psp};
-    bool touch_visible{};
     bool real_mouse_seen{};
-    MouseMotion touch_motion{};
-    struct TouchLayoutKey {
-        int width{};
-        int height{};
-        VkRect2D content{};
-        float size{};
-        bool dpad{};
-    } touch_layout_key{};
-    void update_touch_layout() {
-        int width = 0;
-        int height = 0;
-        if (window == nullptr || !SDL_GetWindowSize(window, &width, &height) || width <= 0 || height <= 0) return;
-        const settings::Settings &player = settings::current();
-        if (touch_mode != player.touch_layout) {
-            touch.release_all();
-            action_touch.release_all();
-            adaptive_touch.release_all();
-            touch_resolver.reset();
-            lock_on_touch_tap = {};
-            touch_mode = player.touch_layout;
-        }
-        const bool adaptive = player.touch_layout == settings::TouchLayout::Adaptive;
-        using AdaptiveMode = input::touch::AdaptiveMode;
-        const auto context = game::control_context::current();
-        static const bool automatic_context = [] {
-            const char *value = std::getenv("MHP3RD_ADAPTIVE_CONTEXT");
-            return !value || std::string_view(value) != "0";
-        }();
-        const auto next_mode = adaptive_interface_forced         ? AdaptiveMode::Interface
-            : !automatic_context                                 ? AdaptiveMode::Quest
-            : context.interface_open                             ? AdaptiveMode::Interface
-            : context.scene == game::control_context::Scene::Hub ? AdaptiveMode::Hub
-                                                                 : AdaptiveMode::Quest;
-        if (adaptive_touch.mode() != next_mode) {
-            adaptive_touch.set_mode(next_mode);
-            touch_resolver.reset();
-            lock_on_touch_tap = {};
-        }
-        static const bool automatic_posture = [] {
-            const char *value = std::getenv("MHP3RD_ADAPTIVE_POSTURE");
-            return !value || std::string_view(value) != "0";
-        }();
-        using Posture = input::touch::WeaponPosture;
-        const auto posture = game::weapon::current_posture();
-        adaptive_touch.set_weapon_posture(!adaptive || !automatic_posture ? Posture::Unknown
-                : posture == game::weapon::Posture::Sheathed              ? Posture::Sheathed
-                : posture == game::weapon::Posture::Drawn                 ? Posture::Drawn
-                                                                          : Posture::Unknown);
-        const auto equipped = game::weapon::current();
-        if (adaptive && equipped != touch_weapon) {
-            adaptive_touch.release_all();
-            touch_resolver.reset();
-            lock_on_touch_tap = {};
-        }
-        touch_weapon = equipped;
-        static const bool compact_adaptive = [] {
-            const char *value = std::getenv("MHP3RD_ADAPTIVE_COMPACT");
-            return !value || std::string_view(value) != "0";
-        }();
-        adaptive_touch.set_compact(compact_adaptive);
-        static const bool bow_toggle = [] {
-            const char *value = std::getenv("MHP3RD_ADAPTIVE_BOW_TOGGLE");
-            return !value || std::string_view(value) != "0";
-        }();
-        adaptive_touch.set_bow_toggle(bow_toggle);
-        auto profile = input::touch::AttackProfile::Off;
-        if (adaptive && equipped) {
-            using W = game::weapon::Type;
-            using P = input::touch::AttackProfile;
-            switch (equipped->type) {
-            case W::LongSword:
-                profile = P::LongSword;
-                break;
-            case W::GreatSword:
-                profile = P::GreatSword;
-                break;
-            case W::SwordAndShield:
-                profile = P::SwordAndShield;
-                break;
-            case W::DualBlades:
-                profile = P::DualBlades;
-                break;
-            case W::Hammer:
-                profile = P::Hammer;
-                break;
-            case W::HuntingHorn:
-                profile = P::HuntingHorn;
-                break;
-            case W::Lance:
-                profile = P::Lance;
-                break;
-            case W::Gunlance:
-                profile = P::Gunlance;
-                break;
-            case W::SwitchAxe:
-                profile = P::SwitchAxe;
-                break;
-            case W::LightBowgun:
-                profile = P::LightBowgun;
-                break;
-            case W::HeavyBowgun:
-                profile = P::HeavyBowgun;
-                break;
-            case W::Bow:
-                profile = P::Bow;
-                break;
-            default:
-                break;
-            }
-        }
-        adaptive_touch.set_attack_profile(profile);
-        static const bool combo_hints = [] {
-            const char *value = std::getenv("MHP3RD_ADAPTIVE_COMBOS");
-            return !value || std::string_view(value) != "0";
-        }();
-        std::optional<std::uint8_t> choices;
-        if (adaptive && combo_hints && profile == input::touch::AttackProfile::LongSword) {
-            if (const auto next = game::weapon::current_actions()) {
-                using D = input::touch::AttackDirection;
-                choices = static_cast<std::uint8_t>((next->strike << static_cast<unsigned>(D::Primary)) |
-                    (next->thrust << static_cast<unsigned>(D::Up)) | (next->fade << static_cast<unsigned>(D::Down)) |
-                    (next->left << static_cast<unsigned>(D::Left)) | (next->right << static_cast<unsigned>(D::Right)));
-            }
-        }
-        adaptive_touch.set_available(choices);
-        const float size = player.touch_size;
-        const bool dpad = player.touch_dpad;
-        const TouchLayoutKey key{width, height, content_rect, size, dpad};
-        const bool same = key.width == touch_layout_key.width && key.height == touch_layout_key.height &&
-            key.size == touch_layout_key.size && key.dpad == touch_layout_key.dpad &&
-            key.content.offset.x == touch_layout_key.content.offset.x &&
-            key.content.offset.y == touch_layout_key.content.offset.y &&
-            key.content.extent.width == touch_layout_key.content.extent.width &&
-            key.content.extent.height == touch_layout_key.content.extent.height;
-        if (!same) {
-            touch_layout_key = key;
-            // The content area (clear of a cutout) in window coordinates, plus
-            // a small margin from the rounded corners.
-            input::touch::Insets insets;
-            if (swapchain_extent.width != 0u && swapchain_extent.height != 0u) {
-                const float x_scale = static_cast<float>(width) / static_cast<float>(swapchain_extent.width);
-                const float y_scale = static_cast<float>(height) / static_cast<float>(swapchain_extent.height);
-                insets.left = static_cast<float>(content_rect.offset.x) * x_scale;
-                insets.top = static_cast<float>(content_rect.offset.y) * y_scale;
-                insets.right =
-                    static_cast<float>(swapchain_extent.width - content_rect.offset.x - content_rect.extent.width) *
-                    x_scale;
-                insets.bottom =
-                    static_cast<float>(swapchain_extent.height - content_rect.offset.y - content_rect.extent.height) *
-                    y_scale;
-            }
-            const float margin = static_cast<float>(std::min(width, height)) * 0.02f;
-            insets.left += margin;
-            insets.top += margin;
-            insets.right += margin;
-            insets.bottom += margin;
-            touch_insets = insets;
-        }
-        touch.set_layout(input::touch::make_layout(
-            static_cast<float>(width), static_cast<float>(height), touch_insets, size, dpad, player.touch_psp));
-        const auto area = input::touch::safe_area(static_cast<float>(width), static_cast<float>(height), touch_insets);
-        action_touch.set_layout(player.touch_action, area, size);
-        adaptive_touch.set_layout(settings::adaptive_layout(player, adaptive_touch.mode()), area, size);
-        std::optional<input::touch::Area> items;
-        if (adaptive_touch.mode() == AdaptiveMode::Quest && hud::available() && hud::quest_visible() &&
-            !hud::active() && swapchain_extent.width && swapchain_extent.height) {
-            const auto rect = game_blit_rect();
-            const float sx = static_cast<float>(width) / swapchain_extent.width,
-                        sy = static_cast<float>(height) / swapchain_extent.height;
-            const hud::Rect picture{rect.offset.x * sx, rect.offset.y * sy, (rect.offset.x + rect.extent.width) * sx,
-                (rect.offset.y + rect.extent.height) * sy};
-            float fit_x = 1, fit_y = 1;
-            if (player.aspect == settings::Aspect::Fill) {
-                const float x = target_extent.width / 480.f, y = target_extent.height / 272.f;
-                fit_x = std::min(x, y) / std::max(x, 1.f);
-                fit_y = std::min(x, y) / std::max(y, 1.f);
-            }
-            const auto r = hud::screen_bounds(
-                hud::layout_enabled() ? player.hud : hud::Layout{}, hud::Part::Items, picture, fit_x, fit_y);
-            if (r.right > r.left && r.bottom > r.top)
-                items = input::touch::Area{r.left, r.top, r.right - r.left, r.bottom - r.top};
-        }
-        adaptive_touch.set_item_area(items);
-    }
-    [[nodiscard]] static bool action_layout() {
-        return settings::current().touch_layout == settings::TouchLayout::Action;
-    }
-    [[nodiscard]] static bool adaptive_layout() {
-        return settings::current().touch_layout == settings::TouchLayout::Adaptive;
-    }
-    [[nodiscard]] bool touch_r3_held() const {
-        if (adaptive_layout()) return adaptive_touch.held(input::touch::AdaptiveElement::R3);
-        return action_layout() ? action_touch.held(input::touch::Element::R3) : touch.held(input::touch::Control::R3);
-    }
-    void handle_touch(const SDL_Event &event) {
-        const bool finger = event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_MOTION ||
-            event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED;
-        if (!finger) {
-            // A gamepad, the keyboard or a real mouse takes over: hide.
-            const bool other = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_KEY_DOWN ||
-                (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.which != SDL_TOUCH_MOUSEID) ||
-                (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(static_cast<int>(event.gaxis.value)) > 16000);
-            if (other && touch_visible) {
-                touch_visible = false;
-                touch.release_all();
-                action_touch.release_all();
-                adaptive_touch.release_all();
-                lock_on_touch_tap = {};
-            }
-            return;
-        }
-        if (!settings::current().touch_controls || !game_input) {
-            touch.release_all();
-            action_touch.release_all();
-            adaptive_touch.release_all();
-            lock_on_touch_tap = {};
-            return;
-        }
-        int width = 0;
-        int height = 0;
-        if (!SDL_GetWindowSize(window, &width, &height)) return;
-        update_touch_layout();
-        const input::touch::Point at{
-            event.tfinger.x * static_cast<float>(width), event.tfinger.y * static_cast<float>(height)};
-        const std::uint64_t id = event.tfinger.fingerID;
-        if (event.type == SDL_EVENT_FINGER_DOWN) touch_visible = true;
-        input::touch::Point drag;
-        const bool r3_before = touch_r3_held();
-        if (adaptive_layout()) {
-            const auto ms = SDL_NS_TO_MS(event.tfinger.timestamp);
-            if (event.type == SDL_EVENT_FINGER_DOWN)
-                adaptive_touch.finger_down(id, at, ms);
-            else if (event.type == SDL_EVENT_FINGER_MOTION)
-                adaptive_touch.finger_move(id, at, ms);
-            else
-                adaptive_touch.finger_up(id, ms, event.type == SDL_EVENT_FINGER_CANCELED);
-            if (adaptive_touch.take_dpad_toggle()) {
-                settings::adaptive_layout(settings::current(), adaptive_touch.mode())
-                    .at(input::touch::AdaptiveElement::DPad)
-                    .shown = adaptive_touch.layout().at(input::touch::AdaptiveElement::DPad).shown;
-                settings::save();
-                update_touch_layout();
-            }
-            if (adaptive_touch.take_interface_toggle()) {
-                adaptive_interface_forced = !adaptive_interface_forced;
-                adaptive_touch.release_all();
-                update_touch_layout();
-            }
-            drag = adaptive_touch.take_camera_drag();
-        } else if (action_layout()) {
-            // Event time, so a swipe's speed is the finger's, not the frame's.
-            const std::uint64_t ms = SDL_NS_TO_MS(event.tfinger.timestamp);
-            if (event.type == SDL_EVENT_FINGER_DOWN)
-                action_touch.finger_down(id, at, ms);
-            else if (event.type == SDL_EVENT_FINGER_MOTION)
-                action_touch.finger_move(id, at, ms);
-            else
-                action_touch.finger_up(id, ms);
-            if (action_touch.take_dpad_toggle()) {
-                settings::current().touch_action.at(input::touch::Element::DPad).shown =
-                    action_touch.layout().at(input::touch::Element::DPad).shown;
-                settings::save();
-                update_touch_layout();
-            }
-            drag = action_touch.take_camera_drag();
-        } else {
-            if (event.type == SDL_EVENT_FINGER_DOWN)
-                touch.finger_down(id, at);
-            else if (event.type == SDL_EVENT_FINGER_MOTION)
-                touch.finger_move(id, at);
-            else
-                touch.finger_up(id);
-            if (touch.take_dpad_toggle()) {
-                settings::current().touch_dpad = touch.layout().dpad_shown;
-                settings::current().touch_psp.at(input::touch::PspElement::DPad).shown = settings::current().touch_dpad;
-                settings::save();
-                update_touch_layout();
-            }
-            drag = touch.take_camera_drag();
-        }
-        if (event.type == SDL_EVENT_FINGER_CANCELED ||
-            (event.type == SDL_EVENT_FINGER_MOTION && r3_before && !touch_r3_held()))
-            lock_on_touch_tap = {};
-        const int haptics = adaptive_layout() ? adaptive_touch.take_haptics()
-            : action_layout()                 ? action_touch.take_haptics()
-                                              : touch.take_haptics();
-        if (haptics > 0 && settings::current().touch_haptics) {
-#if defined(MHP3RD_ANDROID_APP)
-            android::haptic_tick();
-#endif
-        }
-        touch_motion.x += drag.x / static_cast<float>(height);
-        touch_motion.y += drag.y / static_cast<float>(height);
-    }
     std::array<bool, input::kKeyPositions> scripted_keys{};
 
     // Captures the pointer for the game when everything allows it and frees
@@ -6022,14 +5716,12 @@ bool VulkanRenderer::pump_events() {
         if (event.type == SDL_EVENT_WINDOW_SAFE_AREA_CHANGED) impl_->log_layout("safe area changed");
 #endif
         // The mouse, while captured for the game. Releases always count.
-        // Touches also arrive as mouse events; they are the touch controls'
-        // alone and never reach the game as a mouse.
+        // Touches also arrive as mouse events and never reach the game as a mouse.
         if ((event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which != SDL_TOUCH_MOUSEID) ||
             ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
                 event.button.which != SDL_TOUCH_MOUSEID) ||
             (event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.which != SDL_TOUCH_MOUSEID))
             impl_->real_mouse_seen = true;
-        impl_->handle_touch(event);
         if (event.type == SDL_EVENT_MOUSE_MOTION && impl_->mouse_captured && event.motion.which != SDL_TOUCH_MOUSEID &&
             (!impl_->scripted_input || event.motion.which == kScriptedMouse)) {
             impl_->mouse_motion.x += event.motion.xrel;
@@ -6103,18 +5795,6 @@ void VulkanRenderer::Impl::resolve_bindings(bool focused) {
         now, window);
     log("keys", keys_resolver);
     lead_request = input::lead_requested(input::table(player.controls, false), keys_resolver.targets());
-    if (touch_visible && game_input && player.touch_controls) {
-        touch_mapped = touch_resolver.update(
-            input::table(player.controls, true),
-            [&](input::Binding binding) {
-                return binding == input::pad(input::PadInput::RightStick) && touch_r3_held();
-            },
-            now, 0u); // R3 is the only virtual gamepad input; no longer virtual chord can follow it.
-        lead_request |= input::lead_requested(input::table(player.controls, true), touch_resolver.targets());
-    } else {
-        touch_resolver.reset();
-        touch_mapped = {};
-    }
     if (gamepad == nullptr || (!focused && !player.background_gamepad)) {
         pad_resolver.reset();
         mapped = {};
@@ -6139,8 +5819,6 @@ void VulkanRenderer::Impl::resolve_bindings(bool focused) {
 void VulkanRenderer::Impl::sample_host_binds(bool focused) {
     (void)focused;
     input::PadState pressed = typed;
-    pressed.screenshot = pressed.screenshot || touch_mapped.screenshot;
-    pressed.frame_step = pressed.frame_step || touch_mapped.frame_step;
     if (gamepad != nullptr) {
         pressed.screenshot = pressed.screenshot || mapped.screenshot;
         pressed.frame_step = pressed.frame_step || mapped.frame_step;
@@ -6158,7 +5836,7 @@ void VulkanRenderer::Impl::sample_hide_hud(bool focused) {
         return;
     }
     (void)focused;
-    const bool held = typed.hide_hud || touch_mapped.hide_hud || (gamepad != nullptr && mapped.hide_hud);
+    const bool held = typed.hide_hud || (gamepad != nullptr && mapped.hide_hud);
     if (held && !hide_hud_held) hide_hud_pressed = true;
     hide_hud_held = held;
 }
@@ -6170,7 +5848,6 @@ void VulkanRenderer::Impl::sample_lock_on(bool focused) {
     if (!game_input || free_camera || !player.lock_on) {
         lock_on_keys_tap = {};
         lock_on_pad_tap = {};
-        lock_on_touch_tap = {};
         return;
     }
     // Whether every input of one of the bind's chords is down, whatever the
@@ -6200,11 +5877,6 @@ void VulkanRenderer::Impl::sample_lock_on(bool focused) {
     // Keys and mouse buttons act on their own, so moving on W A S D never
     // spoils a tap; only the pad's inputs are also parts of other chords.
     if (lock_on_keys_tap.update(typed_now, false)) lock_on_pressed = true;
-    const bool touch_now =
-        touch_visible && player.touch_controls && chord_held(player.controls.pad[action], [&](input::Binding binding) {
-            return binding == input::pad(input::PadInput::RightStick) && touch_r3_held();
-        });
-    if (lock_on_touch_tap.update(touch_now, false)) lock_on_pressed = true;
     if (!focused && !player.background_gamepad) {
         // Losing access to the controller is not the user's release of a tap.
         lock_on_pad_tap = {};
@@ -6330,7 +6002,6 @@ void VulkanRenderer::sample_pad() {
 
 void VulkanRenderer::Impl::sample_pad(bool focused) {
     Impl *const impl_ = this;
-    if (touch_visible) update_touch_layout();
     // The bindings are matched on every sample, the menu's time included,
     // so a chord's timing is its own and the port's binds work anywhere.
     resolve_bindings(focused);
@@ -6346,14 +6017,13 @@ void VulkanRenderer::Impl::sample_pad(bool focused) {
     // bindings. Bits follow SceCtrlButtons; the stick is centred at 0x80.
     const settings::Settings &player = settings::current();
     const input::PadState &typed = impl_->typed;
-    const input::PadState &touch_mapped = impl_->touch_mapped;
     PadState pad{};
-    pad.buttons = typed.buttons | touch_mapped.buttons;
-    pad.fast_forward = typed.fast_forward || touch_mapped.fast_forward;
-    int analog_x = typed.stick_x + touch_mapped.stick_x;
-    int analog_y = typed.stick_y + touch_mapped.stick_y;
-    const int camera_x = std::clamp(typed.camera_x + touch_mapped.camera_x, -127, 127);
-    const int camera_y = std::clamp(typed.camera_y + touch_mapped.camera_y, -127, 127);
+    pad.buttons = typed.buttons;
+    pad.fast_forward = typed.fast_forward;
+    int analog_x = typed.stick_x;
+    int analog_y = typed.stick_y;
+    const int camera_x = std::clamp(typed.camera_x, -127, 127);
+    const int camera_y = std::clamp(typed.camera_y, -127, 127);
     // Camera keys push the second stick fully, as a right stick would: in
     // the D-pad mode they press the D-pad instead, and with it off, nothing.
     if (player.right_stick == settings::RightStick::Camera) {
@@ -6369,28 +6039,11 @@ void VulkanRenderer::Impl::sample_pad(bool focused) {
     // The gamepad adds to the same bits and offsets, so both sources are live.
     if (impl_->gamepad != nullptr && (focused || player.background_gamepad))
         read_gamepad(impl_->gamepad, impl_->mapped, pad, analog_x, analog_y);
-    // So do the on-screen controls.
-    if (impl_->touch_visible) {
-        const bool action = Impl::action_layout();
-        pad.buttons |= Impl::adaptive_layout() ? impl_->adaptive_touch.buttons(SDL_GetTicks())
-            : action                           ? impl_->action_touch.buttons(SDL_GetTicks())
-                                               : impl_->touch.buttons();
-        const input::touch::Point stick = Impl::adaptive_layout() ? impl_->adaptive_touch.stick(SDL_GetTicks())
-            : action                                              ? impl_->action_touch.stick()
-                                                                  : impl_->touch.stick();
-        analog_x += static_cast<int>(std::lround(stick.x * 127.0f));
-        analog_y += static_cast<int>(std::lround(stick.y * 127.0f));
-    }
 
     // With MHP3RD_PAD_AT_FLIP the game reads what the last pump sampled.
     static const bool at_flip = std::getenv("MHP3RD_PAD_AT_FLIP") != nullptr;
     const bool advance = impl_->game_read || at_flip;
     pad.buttons = impl_->lead_in.apply(pad.buttons, impl_->lead_request, advance);
-    if (impl_->touch_visible && Impl::adaptive_layout())
-        pad.buttons |= impl_->adaptive_touch.sample_item_buttons(advance);
-
-    const auto bow_fire = Impl::adaptive_layout() ? impl_->adaptive_touch.sample_fire_buttons(advance) : 0u;
-    pad.buttons |= bow_fire;
     pad.analog_x = static_cast<std::uint8_t>(std::clamp(0x80 + analog_x, 0, 255));
     pad.analog_y = static_cast<std::uint8_t>(std::clamp(0x80 + analog_y, 0, 255));
 
@@ -6412,8 +6065,6 @@ void VulkanRenderer::Impl::sample_pad(bool focused) {
     }
     impl_->suppressed_buttons &= pad.buttons;
     pad.buttons &= ~impl_->suppressed_buttons;
-    // Resume filtering must not turn an already observed charge into a bare release.
-    if (bow_fire == 0x5200u) pad.buttons |= bow_fire;
     if (pad_tuning().trace &&
         (pad.buttons != impl_->pad.buttons || pad.analog_x != impl_->pad.analog_x ||
             pad.analog_y != impl_->pad.analog_y || pad.right_x != impl_->pad.right_x ||
@@ -6427,38 +6078,6 @@ void VulkanRenderer::Impl::sample_pad(bool focused) {
 
 PadState VulkanRenderer::pad() const noexcept {
     return impl_ ? impl_->pad : PadState{};
-}
-
-bool VulkanRenderer::touch_controls_visible() const noexcept {
-    return impl_ && impl_->touch_visible && impl_->game_input && settings::current().touch_controls;
-}
-
-const input::touch::Controls &VulkanRenderer::touch_controls() const {
-    impl_->update_touch_layout();
-    return impl_->touch;
-}
-
-MouseMotion VulkanRenderer::take_touch_motion() noexcept {
-    return impl_ ? std::exchange(impl_->touch_motion, MouseMotion{}) : MouseMotion{};
-}
-
-bool VulkanRenderer::take_touch_menu() noexcept {
-    if (!impl_) return false;
-    // Both, so a tap on either layout's button is never left for later.
-    const bool psp = impl_->touch.take_menu();
-    const bool action = impl_->action_touch.take_menu();
-    const bool adaptive = impl_->adaptive_touch.take_menu();
-    return psp || action || adaptive;
-}
-
-const input::touch::ActionControls &VulkanRenderer::action_touch_controls() const {
-    impl_->update_touch_layout();
-    return impl_->action_touch;
-}
-
-const input::touch::AdaptiveControls &VulkanRenderer::adaptive_touch_controls() const {
-    impl_->update_touch_layout();
-    return impl_->adaptive_touch;
 }
 
 MouseMotion VulkanRenderer::take_mouse_motion() noexcept {
@@ -6489,14 +6108,6 @@ void VulkanRenderer::set_event_hook(std::function<bool(const SDL_Event &)> hook)
 void VulkanRenderer::set_game_input(bool enabled) {
     if (!impl_) return;
     if (enabled && !impl_->game_input) impl_->suppress_held = true;
-    if (!enabled) {
-        impl_->touch.release_all();
-        impl_->action_touch.release_all();
-        impl_->adaptive_touch.release_all();
-        impl_->lock_on_touch_tap = {};
-        impl_->touch_resolver.reset();
-        impl_->touch_mapped = {};
-    }
     impl_->game_input = enabled;
 }
 

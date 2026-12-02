@@ -19,18 +19,12 @@
 namespace mhp3rd::camera {
 
 namespace {
-// The mouse and a drag on a touch screen move the camera the same way,
-// aiming included: a pointer's motion rather than a held rate.
-Turn combine(const Turn &a, const Turn &b) {
-    return {a.yaw_degrees + b.yaw_degrees, a.pitch_degrees + b.pitch_degrees, a.yaw_held || b.yaw_held,
-        a.pitch_held || b.pitch_held};
-}
+// The mouse moves the camera by a pointer's motion rather than a held rate.
 Turn take_pointer() {
-    const Turn mouse = take(Source::Mouse);
-    return combine(mouse, take(Source::Touch));
+    return take(Source::Mouse);
 }
 Turn peek_pointer() {
-    return combine(peek(Source::Mouse), peek(Source::Touch));
+    return peek(Source::Mouse);
 }
 } // namespace
 namespace {
@@ -177,7 +171,6 @@ struct State {
     // after the one its direction was last shown to the game (0: never).
     float mouse_yaw{};
     float mouse_pitch{};
-    bool touch_aim{};
     unsigned mouse_yaw_waits{};
     unsigned mouse_pitch_waits{};
     std::uint64_t mouse_shown{};
@@ -246,7 +239,6 @@ void release() {
     state.pitch_owned = false;
     state.yaw_remainder = 0.0f;
     state.aiming = false;
-    state.touch_aim = false;
     state.aim_yaw_remainder = 0.0f;
     state.aim_pitch_remainder = 0.0f;
     state.mouse_yaw = 0.0f;
@@ -504,26 +496,12 @@ int sign_of(float value) {
 // axis is also one whose step can be told in advance.
 std::optional<std::pair<int, int>> mouse_direction() {
     if (!game_camera_aim_boost()) return std::nullopt;
-    const Turn touch = peek(Source::Touch);
-    const Turn mouse = peek(Source::Mouse);
-    static const bool touch_cardinal = [] {
-        const char *value = std::getenv("MHP3RD_TOUCH_AIM_CARDINAL");
-        return !value || std::string_view(value) != "0";
-    }();
-    if (touch.yaw_held || touch.pitch_held) state.touch_aim = touch_cardinal;
-    if (mouse.yaw_held || mouse.pitch_held) state.touch_aim = false;
-    const Turn pending = combine(mouse, touch);
+    const Turn pending = peek(Source::Mouse);
     const float yaw = state.mouse_yaw + pending.yaw_degrees;
     const float pitch = state.mouse_pitch + pending.pitch_degrees;
     const int x = std::fabs(yaw) >= kMouseAimThreshold ? sign_of(yaw) : 0;
     const int y = std::fabs(pitch) >= kMouseAimThreshold ? sign_of(pitch) : 0;
     if (x == 0 && y == 0) return std::nullopt;
-    // The Bow gives a vertical command priority over a horizontal one. Expanding
-    // even tiny finger noise into a full diagonal therefore stalls yaw until it
-    // catches up in a jump. Request the larger outstanding axis alone; the other
-    // retains its degrees for a later update. Prediction uses this same request.
-    if (state.touch_aim && x != 0 && y != 0)
-        return std::fabs(yaw) >= std::fabs(pitch) ? std::pair{x, 0} : std::pair{0, y};
     return std::pair{x, y};
 }
 
@@ -592,12 +570,11 @@ void drive_aim(psprecomp::GuestMemory &memory, const psprecomp::AllegrexContext 
     const int anticipated_yaw = state.anticipated_yaw;
     const int anticipated_pitch = state.anticipated_pitch;
     if (std::ostream *out = aim_trace(); out && memory.raw_pointer(hunter, kHunterExtent)) {
-        const Turn touch = peek(Source::Touch);
         const Turn mouse = peek(Source::Mouse);
         *out << state.frame << ",before-settle,heading=" << memory.load16(hunter + kHunterHeading)
              << ",previous=" << state.aim_heading << ",pitch=" << load_pitch(memory, hunter, kPitchFields[0]) << ':'
              << load_pitch(memory, hunter, kPitchFields[1]) << ':' << load_pitch(memory, hunter, kPitchFields[2])
-             << ",touch=" << touch.yaw_degrees << ':' << touch.pitch_degrees << ",mouse=" << mouse.yaw_degrees << ':'
+             << ",mouse=" << mouse.yaw_degrees << ':'
              << mouse.pitch_degrees << '\n';
     }
     settle_anticipation(memory);
@@ -650,7 +627,7 @@ void drive_aim(psprecomp::GuestMemory &memory, const psprecomp::AllegrexContext 
         const int step = static_cast<int>(state.aim_yaw_remainder);
         state.aim_yaw_remainder -= static_cast<float>(step);
         store_heading(memory, hunter, static_cast<std::uint16_t>(state.aim_heading + (game_yaw > 0 ? step : -step)));
-    } else if (game_yaw == 0 && !state.touch_aim) {
+    } else if (game_yaw == 0) {
         state.aim_yaw_remainder = 0.0f;
     }
 
@@ -680,7 +657,7 @@ void drive_aim(psprecomp::GuestMemory &memory, const psprecomp::AllegrexContext 
         if (next == field.limit || next == -field.limit) state.aim_pitch_remainder = 0.0f;
         store_pitch(memory, hunter, field, next);
     }
-    if (!pitch_stepped && !state.touch_aim) state.aim_pitch_remainder = 0.0f;
+    if (!pitch_stepped) state.aim_pitch_remainder = 0.0f;
     // Only a step that answered this frame's direction says how the game
     // answers a direction.
     if (shown_now && !turn.yaw_held && !turn.pitch_held)
@@ -712,14 +689,10 @@ void drive_aim(psprecomp::GuestMemory &memory, const psprecomp::AllegrexContext 
     };
     // Deferring one axis to serve the other is not a rejected game request.
     // Count blocked requests, not deferrals, or shallow diagonals lose motion.
-    if (!state.touch_aim || !mouse_shown || state.shown_x != 0) {
-        if (state.mouse_yaw_waits >= kMouseAimWaits && !yaw_spent) state.aim_yaw_remainder = 0.0f;
-        wait(state.mouse_yaw, state.mouse_yaw_waits, yaw_spent);
-    }
-    if (!state.touch_aim || !mouse_shown || state.shown_y != 0) {
-        if (state.mouse_pitch_waits >= kMouseAimWaits && !pitch_spent) state.aim_pitch_remainder = 0.0f;
-        wait(state.mouse_pitch, state.mouse_pitch_waits, pitch_spent);
-    }
+    if (state.mouse_yaw_waits >= kMouseAimWaits && !yaw_spent) state.aim_yaw_remainder = 0.0f;
+    wait(state.mouse_yaw, state.mouse_yaw_waits, yaw_spent);
+    if (state.mouse_pitch_waits >= kMouseAimWaits && !pitch_spent) state.aim_pitch_remainder = 0.0f;
+    wait(state.mouse_pitch, state.mouse_pitch_waits, pitch_spent);
     remember_aim(memory, hunter);
 }
 
@@ -858,7 +831,7 @@ void game_camera_anticipate_aim(psprecomp::Runtime &runtime) {
     const std::uint32_t hunter = state.aim_hunter;
     if (!direction || memory.raw_pointer(hunter, kHunterExtent) == nullptr) return;
     // A held stick is shown to the game instead of the mouse.
-    for (const Source source : {Source::Stick, Source::Keys, Source::Touch}) {
+    for (const Source source : {Source::Stick, Source::Keys}) {
         const Rate held = rate(source);
         if (held.yaw != 0.0f || held.pitch != 0.0f) return;
     }
