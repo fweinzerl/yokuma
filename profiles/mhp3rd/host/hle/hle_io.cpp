@@ -4,7 +4,6 @@
 #include "kernel/fast_loading.hpp"
 #include "kernel/load_trace.hpp"
 #include "kernel/iso_image.hpp"
-#include "mods/mhp3rd_mods.hpp"
 
 #include "psprecomp/common.hpp"
 
@@ -44,10 +43,6 @@ struct OpenFile {
     std::uint64_t size{};
     std::uint64_t position{};
     std::unique_ptr<std::fstream> host;
-    // Inside DATA.BIN: read through the mods, which may change what the game
-    // gets there (host/mods/mhp3rd_mods.hpp). Byte 0 is this far into it.
-    bool archive{};
-    std::uint64_t archive_offset{};
 };
 
 struct IoState {
@@ -153,13 +148,6 @@ std::int64_t open_file(const std::string &full_path, std::uint32_t flags) {
         } else {
             return static_cast<std::int32_t>(io_error::kFileNotFound);
         }
-        // DATA.BIN, or raw sectors inside it, as the game loads a module stored there.
-        if (const auto data_bin = mods::data_bin_on_disc(); data_bin && !split.path.empty() &&
-            file.disc_offset >= data_bin->offset && file.disc_offset < data_bin->offset + data_bin->size) {
-            file.archive = true;
-            file.archive_offset = file.disc_offset - data_bin->offset;
-            if (file.archive_offset == 0u && file.size == data_bin->size) file.size = mods::data_bin_size();
-        }
     } else if (split.device == Device::MemoryStick) {
         const auto path = host_path(split.path);
         std::error_code ec;
@@ -216,11 +204,27 @@ void write_stat(
 
 // Reads a disc file at `offset` into it.
 std::size_t read_disc(const OpenFile &file, std::uint64_t offset, std::span<std::uint8_t> out) {
-    if (file.archive && mods::serving()) return mods::read_data_bin(file.archive_offset + offset, out);
     return io().disc->read(file.disc_offset + offset, out);
 }
 
+std::optional<IsoImage::Entry> data_bin_entry() {
+    if (!io().disc) return std::nullopt;
+    return io().disc->find("PSP_GAME/USRDIR/DATA.BIN");
+}
+
 } // namespace
+
+std::uint64_t data_bin_size() {
+    const auto entry = data_bin_entry();
+    return entry ? entry->size : 0u;
+}
+
+std::size_t read_data_bin(std::uint64_t offset, std::span<std::uint8_t> out) {
+    const auto entry = data_bin_entry();
+    if (!entry || offset >= entry->size) return 0u;
+    const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(out.size(), entry->size - offset));
+    return io().disc->read(static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize + offset, out.first(count));
+}
 
 std::size_t read_open_file(std::uint32_t fd, std::uint64_t offset, std::uint8_t *output, std::size_t size) {
     const auto found = io().files.find(fd);
@@ -246,7 +250,6 @@ void register_io(
     HleRegistrar &hle, const std::filesystem::path &disc_image, const std::filesystem::path &memory_stick) {
     if (!disc_image.empty()) io().disc = std::make_unique<IsoImage>(disc_image);
     io().memory_stick = memory_stick;
-    mods::attach_disc(io().disc.get());
 
     hle.add("IoFileMgrForUser", "sceIoOpen", [](Runtime &rt, AllegrexContext &ctx) {
         const std::string path = read_cstring(rt.memory(), arg(ctx, 0), 256u);
@@ -362,12 +365,7 @@ void register_io(
         std::uint32_t result = io_error::kFileNotFound;
         if (split.device == Device::Disc && io().disc) {
             if (const auto entry = io().disc->find(split.path)) {
-                // DATA.BIN is as large as the mods make it.
-                const auto data_bin = mods::data_bin_on_disc();
-                const bool is_data_bin = data_bin && !entry->directory &&
-                    static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize == data_bin->offset;
-                write_stat(rt.memory(), arg(ctx, 1), entry->directory,
-                    is_data_bin ? mods::data_bin_size() : entry->size, entry->lba);
+                write_stat(rt.memory(), arg(ctx, 1), entry->directory, entry->size, entry->lba);
                 result = 0u;
             }
         } else if (split.device == Device::MemoryStick) {

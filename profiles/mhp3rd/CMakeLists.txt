@@ -133,7 +133,6 @@ if(MHP3RD_RENDERER)
             host/ui/layer.cpp
             host/ui/menu.cpp
             host/ui/combat_overlay.cpp
-            host/ui/mods_screen.cpp
             host/ui/save_screen.cpp
             host/ui/setup_screens.cpp
             host/ui/text_input.cpp
@@ -245,14 +244,7 @@ set(MHP3RD_HOST_SOURCES
     host/install/installer_dialogs.cpp
     host/install/user_data.cpp
     host/settings/settings.cpp
-    host/mods/file_overlay.cpp
-    host/mods/mod_import.cpp
-    host/mods/mod_ini.cpp
-    host/mods/mod_library.cpp
-    host/mods/mod_session.cpp
-    host/mods/mhp3rd_data_bin.cpp
-    host/mods/mhp3rd_mod_format.cpp
-    host/mods/mhp3rd_mods.cpp
+    host/game/data_bin.cpp
     host/game/monster_state.cpp
     host/game/damage_numbers.cpp
     host/game/damage_hook.cpp
@@ -688,21 +680,12 @@ if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_gamepad_mapping_tests COMMAND mhp3rd_gamepad_mapping_tests)
 endif()
 
-# Mods: the community's mod folders, choices, conflicts and import, the
-# DATA.BIN obfuscation and an archive served with mods' files. No game data.
-add_executable(mhp3rd_mods_tests
-    tests/mods_tests.cpp
-    host/mods/file_overlay.cpp
-    host/mods/mhp3rd_data_bin.cpp
-    host/mods/mhp3rd_mod_format.cpp
-    host/mods/mod_import.cpp
-    host/mods/mod_ini.cpp
-    host/mods/mod_library.cpp
-    host/mods/mod_session.cpp)
-target_include_directories(mhp3rd_mods_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
-set_target_properties(mhp3rd_mods_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+# DATA.BIN's obfuscation and directory on synthetic bytes. No game data.
+add_executable(mhp3rd_data_bin_tests tests/data_bin_tests.cpp host/game/data_bin.cpp)
+target_include_directories(mhp3rd_data_bin_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
+set_target_properties(mhp3rd_data_bin_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 if(PSPRECOMP_BUILD_TESTS)
-    add_test(NAME mhp3rd_mods_tests COMMAND mhp3rd_mods_tests)
+    add_test(NAME mhp3rd_data_bin_tests COMMAND mhp3rd_data_bin_tests)
 endif()
 
 # Which file holds a piece of equipment's model, read from the game's tables

@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,6 +54,10 @@ private:
 // Reads from an open guest file descriptor without moving its position.
 // Returns the number of bytes read; 0 when the descriptor is unknown.
 std::size_t read_open_file(std::uint32_t fd, std::uint64_t offset, std::uint8_t *output, std::size_t size);
+
+// DATA.BIN on the disc image: its size, and a read at an offset into it; 0 without a disc.
+[[nodiscard]] std::uint64_t data_bin_size();
+std::size_t read_data_bin(std::uint64_t offset, std::span<std::uint8_t> out);
 
 // True when MHP3RD_TRACE_SYNC is set: logs kernel object activity.
 [[nodiscard]] bool trace_sync();

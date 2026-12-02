@@ -1,10 +1,10 @@
-#include "mods/mhp3rd_data_bin.hpp"
+#include "game/data_bin.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 
-namespace mhp3rd::mods::p3rd {
+namespace mhp3rd::data_bin {
 namespace {
 
 // The byte substitution applied after the XOR step when encrypting, as
@@ -331,10 +331,6 @@ std::uint32_t load32(std::span<const std::uint8_t> bytes, std::size_t offset) {
         static_cast<std::uint32_t>(bytes[offset + 2u]) << 16u | static_cast<std::uint32_t>(bytes[offset + 3u]) << 24u;
 }
 
-void store32(std::vector<std::uint8_t> &bytes, std::size_t offset, std::uint32_t value) {
-    for (unsigned i = 0; i < 4u; ++i) bytes[offset + i] = static_cast<std::uint8_t>(value >> (8u * i));
-}
-
 } // namespace
 
 void encrypt(std::span<std::uint8_t> data, std::uint32_t block, std::uint64_t offset) {
@@ -344,21 +340,6 @@ void encrypt(std::span<std::uint8_t> data, std::uint32_t block, std::uint64_t of
 void decrypt(std::span<std::uint8_t> data, std::uint32_t block, std::uint64_t offset) {
     each_byte(data, block, offset,
         [](std::uint8_t stored, std::uint8_t key) { return static_cast<std::uint8_t>(kDecode[stored] ^ key); });
-}
-
-void transcode(std::span<std::uint8_t> data, std::uint32_t from_block, std::uint32_t to_block, std::uint64_t offset) {
-    if (from_block == to_block || data.empty()) return;
-    Keystream from(from_block, offset / 4u);
-    Keystream to(to_block, offset / 4u);
-    unsigned lane = static_cast<unsigned>(offset % 4u);
-    std::uint32_t key = from.next() ^ to.next();
-    for (std::uint8_t &byte : data) {
-        byte = kEncode[kDecode[byte] ^ static_cast<std::uint8_t>(key >> (8u * lane))];
-        if (++lane == 4u) {
-            lane = 0u;
-            key = from.next() ^ to.next();
-        }
-    }
 }
 
 bool verbatim_magic(std::span<const std::uint8_t> head) {
@@ -417,148 +398,7 @@ std::optional<Directory> Directory::parse(std::span<const std::uint8_t> encrypte
         d.sizes.emplace_back(entry, bytes);
         word += 2u;
     }
-    d.trailer.assign(encrypted.begin() + static_cast<std::ptrdiff_t>(word * 4u),
-        encrypted.begin() + static_cast<std::ptrdiff_t>(directory_bytes));
     return d;
 }
 
-std::vector<std::uint8_t> Directory::encode() const {
-    const std::size_t tables = (blocks.size() + 2u * sizes.size()) * 4u;
-    std::vector<std::uint8_t> bytes(tables, 0u);
-    std::size_t at = 0u;
-    for (const std::uint32_t block : blocks) {
-        store32(bytes, at, block);
-        at += 4u;
-    }
-    for (const auto &[entry, size] : sizes) {
-        store32(bytes, at, entry);
-        store32(bytes, at + 4u, size);
-        at += 8u;
-    }
-    encrypt(bytes, 0u, 0u);
-    bytes.insert(bytes.end(), trailer.begin(), trailer.end());
-    return bytes;
-}
-
-Layout Layout::build(const Directory &disc, const std::map<FileId, std::uint64_t> &sizes) {
-    Layout layout;
-    layout.directory = disc;
-    std::uint32_t shift = 0u;
-    for (std::uint32_t entry = 0; entry < disc.entries(); ++entry) {
-        layout.directory.blocks[entry] = disc.blocks[entry] + shift;
-        const auto found = sizes.find(entry);
-        if (found == sizes.end()) continue;
-        const std::uint64_t span_blocks = disc.blocks[entry + 1u] - disc.blocks[entry];
-        const std::uint64_t needed = (found->second + kBlock - 1u) / kBlock;
-        if (needed > span_blocks) shift += static_cast<std::uint32_t>(needed - span_blocks);
-    }
-    layout.directory.blocks.back() = disc.blocks.back() + shift;
-    // The game reads a fixed number of size rows, so an entry keeps or lacks
-    // its row as on the disc.
-    for (auto &[entry, bytes] : layout.directory.sizes) {
-        if (const auto found = sizes.find(entry); found != sizes.end())
-            bytes = static_cast<std::uint32_t>(found->second);
-    }
-    for (const auto &[entry, bytes] : sizes) {
-        if (entry >= disc.entries() || layout.directory.has_exact_size(entry)) continue;
-        if (bytes != layout.directory.span(entry)) layout.padded[entry] = bytes;
-    }
-    return layout;
-}
-
-void ArchiveView::set(std::shared_ptr<const Layout> layout, FileOverlay *overlay) {
-    layout_ = std::move(layout);
-    overlay_ = overlay;
-    encoded_.clear();
-    directory_bytes_ = layout_ ? layout_->directory.encode() : std::vector<std::uint8_t>{};
-}
-
-std::uint64_t ArchiveView::size() const {
-    return layout_ ? layout_->directory.archive_bytes() : disc_->archive_bytes();
-}
-
-bool ArchiveView::disc_verbatim(FileId entry) {
-    if (const auto found = verbatim_.find(entry); found != verbatim_.end()) return found->second;
-    std::array<std::uint8_t, 4> head{};
-    const bool verbatim =
-        raw_(static_cast<std::uint64_t>(disc_->blocks[entry]) * kBlock, head) == head.size() && verbatim_magic(head);
-    verbatim_[entry] = verbatim;
-    return verbatim;
-}
-
-std::vector<std::uint8_t> ArchiveView::original(FileId entry) {
-    if (entry >= disc_->entries()) return {};
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(disc_->size(entry)));
-    bytes.resize(raw_(static_cast<std::uint64_t>(disc_->blocks[entry]) * kBlock, bytes));
-    if (!verbatim_magic(bytes)) decrypt(bytes, disc_->blocks[entry], 0u);
-    return bytes;
-}
-
-const ArchiveView::Encoded &ArchiveView::encoded(FileId entry) {
-    if (const auto found = encoded_.find(entry); found != encoded_.end()) return found->second;
-    Encoded encoded;
-    encoded.content = overlay_ != nullptr ? overlay_->content(entry) : nullptr;
-    if (encoded.content) {
-        const Directory &d = layout_->directory;
-        encoded.bytes.assign(static_cast<std::size_t>(d.span(entry)), 0u);
-        const std::size_t count = std::min(encoded.bytes.size(), encoded.content->bytes.size());
-        std::copy_n(encoded.content->bytes.begin(), count, encoded.bytes.begin());
-        encoded.verbatim = verbatim_magic(encoded.bytes);
-        if (!encoded.verbatim) encrypt(encoded.bytes, d.blocks[entry], 0u);
-    }
-    return encoded_.emplace(entry, std::move(encoded)).first->second;
-}
-
-std::size_t ArchiveView::read(std::uint64_t offset, std::span<std::uint8_t> out, std::vector<FileId> *touched) {
-    if (!layout_) return raw_(offset, out);
-    const Directory &d = layout_->directory;
-    const std::uint64_t end = std::min<std::uint64_t>(offset + out.size(), d.archive_bytes());
-    std::uint64_t at = offset;
-    std::size_t done = 0u;
-    while (at < end) {
-        std::span<std::uint8_t> piece;
-        if (at < directory_bytes_.size()) {
-            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(end, directory_bytes_.size()) - at);
-            std::copy_n(directory_bytes_.begin() + static_cast<std::ptrdiff_t>(at), count, out.subspan(done).begin());
-            at += count;
-            done += count;
-            continue;
-        }
-        const std::int64_t found = d.entry_at(static_cast<std::uint32_t>(at / kBlock));
-        if (found < 0) {
-            // Between the tables and the first entry: nothing the game reads.
-            const auto count = static_cast<std::size_t>(
-                std::min<std::uint64_t>(end, static_cast<std::uint64_t>(d.blocks.front()) * kBlock) - at);
-            std::fill_n(out.subspan(done).begin(), count, 0u);
-            at += count;
-            done += count;
-            continue;
-        }
-        const auto entry = static_cast<FileId>(found);
-        const std::uint64_t start = static_cast<std::uint64_t>(d.blocks[entry]) * kBlock;
-        const std::uint64_t within = at - start;
-        const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(end, start + d.span(entry)) - at);
-        piece = out.subspan(done, count);
-        if (overlay_ != nullptr && overlay_->touches(entry)) {
-            const Encoded &e = encoded(entry);
-            if (e.content) {
-                std::copy_n(e.bytes.begin() + static_cast<std::ptrdiff_t>(within), count, piece.begin());
-                if (touched != nullptr) touched->push_back(entry);
-                at += count;
-                done += count;
-                continue;
-            }
-        }
-        // An entry the mods leave alone keeps its blocks' worth of bytes.
-        const std::uint64_t disc_start = static_cast<std::uint64_t>(disc_->blocks[entry]) * kBlock;
-        const std::size_t got = raw_(disc_start + within, piece);
-        if (got < count) std::fill(piece.begin() + static_cast<std::ptrdiff_t>(got), piece.end(), 0u);
-        if (d.blocks[entry] != disc_->blocks[entry] && !disc_verbatim(entry))
-            transcode(piece, disc_->blocks[entry], d.blocks[entry], within);
-        at += count;
-        done += count;
-    }
-    return done;
-}
-
-} // namespace mhp3rd::mods::p3rd
+} // namespace mhp3rd::data_bin

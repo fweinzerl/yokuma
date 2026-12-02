@@ -13,7 +13,6 @@
 #endif
 #include "ui/input_script.hpp"
 #include "ui/layer.hpp"
-#include "ui/mods_screen.hpp"
 #include "ui/save_screen.hpp"
 #include "ui/texture_pack_screen.hpp"
 #include "ui/text_input.hpp"
@@ -108,7 +107,7 @@ int cycle(int value, int delta, int count) {
     return ((value + delta) % count + count) % count;
 }
 
-constexpr const char *kTabs[] = {"Video", "Audio", "Controls", "Network", "QoL", "Mods", "System", "Debug"};
+constexpr const char *kTabs[] = {"Video", "Audio", "Controls", "Network", "QoL", "System", "Debug"};
 constexpr int kTabCount = static_cast<int>(std::size(kTabs));
 
 // Where the menu was when it last closed (#189): its page, how far that page
@@ -171,7 +170,6 @@ private:
     void preset_rows();
     void network();
     void qol();
-    void mods();
     void system();
     bool confirm_dialog();
 
@@ -192,18 +190,16 @@ private:
 
 std::string Menu::path() const {
     std::string child;
-    if ((tab_ == 0 || tab_ == 6) && texture_pack_screen_open())
+    if ((tab_ == 0 || tab_ == 5) && texture_pack_screen_open())
         child = texture_pack_screen_path();
     else if (tab_ == 0 && font_list_open())
         child = "Fonts";
     else if (tab_ == 2)
         child = controllers_screen_path();
     else if (tab_ == 5)
-        child = mods_screen_path();
-    else if (tab_ == 6)
         child = save_screen_path();
 #if defined(MHP3RD_DEBUG_MENU)
-    else if (tab_ == 7 && debug_screen_open())
+    else if (tab_ == 6 && debug_screen_open())
         child = "Developer Tools";
 #endif
     return std::string(kTabs[tab_]) + (child.empty() ? "" : " › " + child);
@@ -218,7 +214,7 @@ bool Menu::frame() {
     }
     // A texture pack copy keeps the menu open until it ends.
     texture_pack_import_tick();
-    if (layer.take_menu_toggle() && !texture_pack_import_busy() && !mods_import_busy()) return false;
+    if (layer.take_menu_toggle() && !texture_pack_import_busy()) return false;
     bool back = layer.take_back();
     // The pad's back button closes the menu too, once nothing is being edited.
     const ImGuiKey cancel = layer.confirm_south() ? ImGuiKey_GamepadFaceRight : ImGuiKey_GamepadFaceDown;
@@ -232,9 +228,9 @@ bool Menu::frame() {
     // closes the menu.
     bool font_list_was_open = (texture_pack_screen_open() || (tab_ == 0 && font_list_open())) ||
         (tab_ == 2 && controllers_screen_open()) ||
-        (tab_ == 5 && mods_screen_open()) || (tab_ == 6 && save_screen_open());
+        (tab_ == 5 && save_screen_open());
 #if defined(MHP3RD_DEBUG_MENU)
-    font_list_was_open = font_list_was_open || (tab_ == 7 && debug_screen_open());
+    font_list_was_open = font_list_was_open || (tab_ == 6 && debug_screen_open());
 #endif
     back_ = back || pad_back;
 
@@ -258,19 +254,19 @@ bool Menu::frame() {
     }
 
     begin_panel("##menu", "Yakumo", paused_ ? "Paused" : "Running", true, &close_,
-        texture_pack_import_busy() || mods_import_busy());
+        texture_pack_import_busy());
 #if defined(MHP3RD_DEBUG_MENU)
     // The developer tools' page, in developer builds run with MHP3RD_DEBUG_MENU=1.
-    const int tab_count = debug::enabled() ? 8 : 7;
+    const int tab_count = debug::enabled() ? 7 : 6;
 #else
-    const int tab_count = 7;
+    const int tab_count = 6;
 #endif
     // A page that is not there this run (Debug) gives way to the first.
     if (tab_ >= tab_count) tab_ = 0;
     const bool opening = first_frame_;
     // A provider transfer owns the picker until it finishes; another page
     // must not open a competing save/translation picker in the meantime.
-    const bool transfer = texture_pack_import_busy() || mods_import_busy();
+    const bool transfer = texture_pack_import_busy();
     ImGui::BeginDisabled(transfer);
     int requested_tab = tab_;
     tab_bar(kTabs, tab_count, requested_tab);
@@ -319,11 +315,8 @@ bool Menu::frame() {
     case 4:
         qol();
         break;
-    case 5:
-        mods();
-        break;
 #if defined(MHP3RD_DEBUG_MENU)
-    case 7:
+    case 6:
         debug_page(back_);
         if (debug_page_resume()) close_ = true;
         break;
@@ -389,7 +382,7 @@ bool Menu::frame() {
     } else if (!font_list_was_open && (((back || pad_back) && !was_editing_) || start)) {
         close_ = true;
     }
-    if (close_ && !quit_ && (texture_pack_import_busy() || mods_import_busy())) close_ = false;
+    if (close_ && !quit_ && texture_pack_import_busy()) close_ = false;
     if (!confirm_dialog()) return false;
     was_editing_ = ImGui::IsAnyItemActive();
     return !close_;
@@ -1726,15 +1719,6 @@ void Menu::qol() {
         restore("experimental.free_camera_speed", s.free_camera_speed, d.free_camera_speed);
         restore("experimental.free_camera_hide_hud", s.free_camera_hide_hud, d.free_camera_hide_hud);
         settings::save();
-    }
-}
-
-void Menu::mods() {
-    mods_page(back_);
-    if (take_mods_restart_request()) {
-        install::request_restart_on_exit();
-        quit_ = true;
-        close_ = true;
     }
 }
 

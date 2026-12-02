@@ -683,8 +683,6 @@ The Android app starts from other defaults where a phone differs, with the same 
 | QoL (Experimental Options) | Free Camera | `experimental.free_camera` | `MHP3RD_FREE_CAMERA` | Off (default) or on: F6, or Back + R3, detaches the view from the game's camera. See [Free camera](#free-camera-experimental) |
 | QoL (Experimental Options) | Free Camera Speed | `experimental.free_camera_speed` | `MHP3RD_FREE_CAMERA_SPEED` | Game units a second, 50 to 5000 in the menu (the file and the variable take 10 to 20000); default 400. The speed chosen in flight is kept here |
 | QoL (Experimental Options) | Hide the HUD While Flying | `experimental.free_camera_hide_hud` | `MHP3RD_FREE_CAMERA_HIDE_HUD` | On (default) or off: the [HUD is hidden](#hiding-the-hud) while the free camera flies or holds a photo |
-| Mods | Use Mods | `[general] enabled` in `mods.ini` | `MHP3RD_NO_MODS` | On (default) or off: every mod off, the game's own files only. See [Mods](#mods) |
-| Mods | A row per mod: On, Priority | `[mod <folder>] enabled`, `rank` in `mods.ini` | | Off (default) or on; a higher rank wins where two mods replace the same file |
 | System | When the Game Asks for a Name | `input.name_entry` | `MHP3RD_OSK_MODE` | `keyboard` (default): the on-screen keyboard; `fixed`: the name below at once |
 | System | Hunter Name | `input.name` | `MHP3RD_OSK_TEXT` | Default `Hunter`; up to 12 characters. Setting the variable also answers at once unless `MHP3RD_OSK_MODE` says otherwise |
 | System | Pause the Game When the Menu Opens | `ui.menu_pause` | `MHP3RD_MENU_PAUSE` | On (default) or off: the game keeps running behind the menu |
@@ -695,7 +693,7 @@ The Android app starts from other defaults where a phone differs, with the same 
 | Network | Server | `network.server` | `MHP3RD_ADHOC_SERVER` | Host name or address of a PSP ad hoc server, optionally `host:port`; empty by default |
 | Network | Nickname | `network.nickname` | `MHP3RD_ADHOC_NICKNAME` | The name other players see; empty uses the hunter name |
 
-Everything applies without a restart, apart from mods that change a file's size (see [Mods](#mods)); the name settings take effect the next time the game asks for a name. The System section has *Resume*, *Take a Screenshot* and *Open the Screenshots Folder* (see [Screenshots](#screenshots)), *Open the Data Folder*, *Set Up Game Data Again…* and *Quit Game* (both of the last two ask first), the *Saves* rows described under [Saving and loading](#importing-a-save-from-a-psp), and the build version, the data and saves folders and the GPU. Each section but Mods has a button that restores its defaults.
+Everything applies without a restart; the name settings take effect the next time the game asks for a name. The System section has *Resume*, *Take a Screenshot* and *Open the Screenshots Folder* (see [Screenshots](#screenshots)), *Open the Data Folder*, *Set Up Game Data Again…* and *Quit Game* (both of the last two ask first), the *Saves* rows described under [Saving and loading](#importing-a-save-from-a-psp), and the build version, the data and saves folders and the GPU. Each section but Mods has a button that restores its defaults.
 
 The Network section also shows the connection and has the troubleshooting tools described under [Multiplayer](#multiplayer-ad-hoc). The file also keeps `network.mac`, the address other players know you by (made up the first time you go on line; `MHP3RD_ADHOC_MAC` overrides it), `ui.menu_hint_seen`, set once the menu has been opened (until then a hint at the bottom of the screen says how to open it during the first seconds of play), and `ui.last_folder`, where the setup's file browser opens.
 
@@ -777,65 +775,6 @@ How it works:
 - **Memory.** Images on the GPU are kept within a budget, 1 GiB by default (`MHP3RD_TEXTURE_PACK_MEMORY`); when a new scene needs more, the images drawn least recently are dropped and loaded again when they are next drawn. The village with a full pack needs about 250 MB.
 
 `MHP3RD_TRACE_TEXTURE_PACK=1` logs each texture's key and what the pack does with it, each image decoded and uploaded, and once a second how many draws used a replacement. To make a pack, `MHP3RD_TEXTURE_DUMP=<folder>` writes every texture the game uploads, once, as a PNG named by its key; the folder gets a `textures.ini` that makes it a pack as it is, and edited images in it replace the game's.
-
-## Mods
-
-Yakumo reads mods in the format the game's community already uses with the mhp3reload mod loader and its mod manager, so a mod made for them works without changes. None is included, downloaded or linked here: install mods you downloaded yourself. Each mod is a folder in `mods` in the [per-user directory](#installer) (`~/Library/Application Support/Yakumo/MHP3rd/mods` on macOS, `~/.local/share/Yakumo/MHP3rd/mods` on Linux, `%APPDATA%\Yakumo\MHP3rd\mods` on Windows):
-
-```
-mods/
-  my_armour/        a mod in the mod manager's format
-    mod.ini
-    preview.png     optional, shown in the menu
-    armour.pac
-  some_files/       files named by the file id they replace, as in mhp3reload's files folder
-    0601
-    0602P           a patch for file 0602
-```
-
-A `mod.ini` looks like this:
-
-```ini
-[MOD INFO]
-Name="My armour"
-Author="Me"
-Type="File"
-Version="HD"
-Files="armour.pac;helm.pac"
-Target="0601;05D2"
-Description="First line.\Second line."
-```
-
-A **file id** is the index of a file in the game's `DATA.BIN`, in four hex digits ([DATA_BIN.md](../../docs/DATA_BIN.md#file-ids-and-mods)). What each `Type` does here:
-
-| Type | Here |
-| --- | --- |
-| `File` | Replaces each `Target` file with the matching one of `Files`. A replacement may be larger than the original |
-| `Patch` | Applies each of `Files` to its `Target` file as the game loads it; see below |
-| `Pack` | Turns the mods named in `ModList` (their folder names) on and off together |
-| `PseudoPack` | The `File` and `Patch` parts in its `SubModList` sections, as one mod |
-| `Equip<type>`, `EquipSET`, `EquipCATSET` | A model you point at a piece of equipment: its screen in the menu asks for the file id each file replaces, or fills them in from the armor your hunter wears |
-| `Code` | Listed, but cannot be turned on: code mods run their own PSP code inside the game, which recompiled code does not allow yet (#81) |
-
-`Version` says which release a mod was made for: `HD`, `BOTH` (then `FilesHD` and `TargetHD` are used where given) or `NOHD`. A mod without `Version` counts as made for the PSP release, as the mod manager has it; its file ids are the PSP release's, so it cannot be turned on. `Depends` names mods that are turned on with it. `Priority`, `Animation`, `Audio` and `Script` are read but do nothing here; the mod's screen says so.
-
-**Patches.** A patch file is a list of blocks, each a 32-bit address, a 32-bit length and that many bytes, ending with the address `FFFFFFFF` (the format's last 8 bytes, `FFFFFFFF00000000`, which the mod manager strips when it installs a patch; either form works). A block for an address inside a code overlay changes the overlay's bytes as the game loads it, which is the same as changing them in memory right after the load: the game copies an overlay to its load address unchanged. A block for other memory is written right after that overlay has loaded, at the instruction cache flush the game makes after copying code. A block whose address is smaller than the file is an offset into the file, for files that load at no fixed address. A block marked to run as code (the top bit of its length) is skipped, and a patch that changes an overlay's code makes that overlay run in the interpreter; both are reported.
-
-**Several mods on one file.** Where two mods that are on replace the same file, the one higher in the list wins. Patches apply on top of the file the game gets, the winning replacement included, lowest priority first. The mod loader refuses a file that is both replaced and patched; Yakumo applies both, because patches are small edits at known places and a replacement usually keeps them where they were, and it lists the combination under *Conflicts* so it is easy to see which mod to turn off if it is not.
-
-**The Mods page** of the menu lists the mods, highest priority first, with whether each is on. A mod's own screen shows its preview, author, type, the release it was made for, what it changes and its description, and has its switch, its place in the list (left and right move it) and, for equipment mods, the file id each file replaces, with what the game draws from that file in the game's own words (the piece's name and the hunter's sex). *Use My Current Armor* fills those ids with the models of the armor your hunter wears now, for the hunter's sex, and turns the mod on; *No Armor* fills them with what the game shows when a part is empty. Your hunter must be loaded (in the village, not on the title screen); a weapon mod takes the weapon your hunter carries, if it is of the mod's class. The hunter shows the mod once the game loads those models again: at the item box, change to other armor and back, or restart. Typing an id works as before. [EQUIPMENT_MODS.md](../../docs/EQUIPMENT_MODS.md) says how the ids are worked out. *Import Mod…* copies a mod you downloaded and unpacked into the mods folder, turned off: choose its folder, the one with `mod.ini`, or a folder that holds several mods, in the file browser, or drop the folder on the window. A mod already installed under the same folder name moves to `mods/.backup` first; nothing is deleted. Unpack `.zip`, `.rar` and `.7z` archives before importing. *Open the Mods Folder*, *Read the Folder Again* (after adding or removing folders by hand) and *Use Mods*, which turns every mod off for a clean comparison, are on the same page.
-
-**Android:** *Import Mod…* opens the system folder picker. Choose an unpacked mod folder, or a folder holding several mods, inside Downloads or on an SD card. The selected files are copied to temporary private storage for the same review and backup process; imported mods stay off until selected. No root or broad storage permission is needed. Android does not let the picker access `Android/data` or `Android/obb`, or select the Download/storage root.
-
-Texture/mod folder transfers run in the background and show copied bytes. Cancel removes the temporary copy after an outstanding provider read or picker closes. Transfers are limited to 8 GiB, 100,000 entries and 32 nested directories; select only the content being imported. Existing private app data, saves and settings are kept where they are, so an update needs no data migration. For other files use *Import Translation…*, the save import/export/backup actions, and *Save the Log…*. Android does not expose the private data folder to other apps. See [Android's document access guide](https://developer.android.com/training/data-storage/shared/documents-files) for the system restrictions.
-
-**When a change applies.** The game reads `DATA.BIN`'s directory once, at start. A change that keeps every file's size as the directory has it applies the next time the game loads each file: usually the next area, menu or piece of equipment shown; files the game loads once at start, such as the menus' textures, need a restart. A change that makes a file larger, or smaller where the directory has its exact size, applies at the next start; the page says so and offers *Restart Now*.
-
-The choices are kept in `mods.ini` next to `settings.ini`: `[general] enabled`, and per mod `enabled`, `rank` (higher wins) and the chosen targets of an equipment mod.
-
-How it works: every file of the game comes from `DATA.BIN`, and the file I/O reads it for the game. The game reads its directory once, a table of where each file starts and a table of exact sizes, and then reads each file from its first block to exactly the size given, trusting the tables alone. With mods on, the file I/O serves an archive with the mods' files in it: a mod's file is encrypted for its place in the archive (the obfuscation is keyed by the block a file starts at), a file that no longer fits its blocks grows, every file after it moves up and is re-keyed on the way, and the directory says the same. With no mod on, not a byte changes. `host/mods/` holds the machinery, which knows no game (the mods folder, `mod.ini`, choices, conflicts, import, a file's bytes with mods), and the `mhp3rd_*` files this game's archive and format.
-
-`MHP3RD_TRACE_MODS=1` logs what the mods change, each read they serve (`[mods] read 0FEE +0 131072 of 628736 bytes: replaced by …`) and each write made after an overlay loads; problems with a mod are logged whether it is set or not. `MHP3RD_TRACE_DATA_BIN=1` logs the id of every file the game reads while a mod is on: change the equipment on screen and the new ids are the files to target.
 
 ## Saving and loading
 
@@ -1048,8 +987,6 @@ The settings a player needs are in the [in-game menu](#in-game-menu). Environmen
 | `MHP3RD_PORTABLE` | unset | `1`: keep the data in `data` next to the executable, as `portable.txt` does ([Portable copy](#portable-copy)); `0`: ignore `portable.txt` and `data` there |
 | `MHP3RD_OVERLAY_DIR` | `overlays/` next to the executable (`Contents/Frameworks/overlays` in the macOS app) | Directory of overlay libraries |
 | `MHP3RD_LEGACY_FOLDER_BROWSER` | off | Android development rollback: `1` restores the old native texture/mod folder browser, which cannot read shared-storage documents; normal users should use the system picker |
-| `MHP3RD_MODS_DIR` | `mods/` in the data directory | The [mods](#mods) folder |
-| `MHP3RD_NO_MODS` | off | `1`: no mod applies this run, whatever `mods.ini` says; the menu still lists them |
 | `MHP3RD_BACKUP_REMINDER` | unset | `0`: never ask to back up the saves this run; `1`: ask at every start, even in a scripted run or with the setting off. Unset, the reminder follows the menu setting and skips runs driven by `MHP3RD_INPUT_SCRIPT`, `MHP3RD_INPUT_LIVE` or `MHP3RD_AUTO_CONFIRM` |
 | `MHP3RD_FONT` | a system CJK font | Font to draw the game's text with: a `.ttf`, `.otf`, `.ttc` or `.otc` file, with `#N` after the path for the Nth face of a collection. Glyphs it lacks come from the default, a Japanese system font (Hiragino on macOS, Noto Sans CJK on Linux, MS Gothic or Meiryo on Windows; inside a Flatpak, the host's Noto Sans CJK under `/run/host/fonts`), and last the font a release ships in `fonts/` next to the executable |
 | `MHP3RD_UI_FONT` | a system font | TrueType font for Yakumo's menu and setup screens |
@@ -1422,8 +1359,6 @@ With the setting off nothing is hooked into the display lists, no input is read 
 | `MHP3RD_TRACE_DAMAGE=1` | Log local damage-hook enable/disable and the first 200 validated own-hit amounts; no raw memory snapshots |
 | `MHP3RD_TRACE_GAME_AUDIO=1` | Log changes to the original BGM/SFX levels at frame boundaries |
 | `MHP3RD_TRACE_LOAD=1` | Four `[loadtrace]` lines a second: real and emulated time, flips, disc and memory stick reads, the loudest audio sample, time spent holding the game to real time, and which guest threads had the CPU. What [Fast loading](#fast-loading) was measured with |
-| `MHP3RD_TRACE_MODS=1` | What the [mods](#mods) change at start and after each change, every `DATA.BIN` read they serve, and each write made after an overlay loads |
-| `MHP3RD_TRACE_DATA_BIN=1` | While a mod is on, the id of every `DATA.BIN` file the game reads (`[mods] data 034B (32768 bytes)`): how to find the file behind a model on screen |
 | `MHP3RD_TRACE_SAVEDATA=1` | Log every field of each save-data request and each status poll |
 | `MHP3RD_TRACE_SYNC=1` | Trace semaphores, event flags and mutexes; `MHP3RD_TRACE_SYNC_LIMIT` caps the lines (default 4000) |
 | `MHP3RD_STARVATION_INTERVAL` | Dispatches between virtual-clock advances in code that never calls an import |

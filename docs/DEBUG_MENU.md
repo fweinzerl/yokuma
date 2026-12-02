@@ -80,7 +80,7 @@ itself.
   too (the character, the game's text, the equipment kinds and their name
   tables) is in `host/game/game_data.{hpp,cpp}`, which release builds compile
   as well: the Mods page reads the worn armor from it
-  ([EQUIPMENT_MODS.md](EQUIPMENT_MODS.md)). Both work on a small `Ram`
+  (EQUIPMENT_MODS.md). Both work on a small `Ram`
   interface (`host/game/guest_ram.hpp`), so `tests/debug_tools_tests.cpp`
   runs them on a buffer.
 - `debug_tools.{hpp,cpp}`: the switch, the ad hoc guard, the log, the held

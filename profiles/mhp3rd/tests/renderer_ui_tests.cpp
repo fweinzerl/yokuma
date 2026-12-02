@@ -18,10 +18,7 @@
 #include "combat_fixture.hpp"
 #include "ui/font_menu.hpp"
 #include "fonts/game_font.hpp"
-#include "mods/mhp3rd_mods.hpp"
-#include "mods/mhp3rd_data_bin.hpp"
 #include "kernel/iso_image.hpp"
-#include "ui/mods_screen.hpp"
 #include "ui/texture_pack_screen.hpp"
 #include "ui/controllers_screen.hpp"
 #include "ui/save_screen.hpp"
@@ -2389,313 +2386,6 @@ void texture_pack_screen_contracts(gpu::VulkanRenderer &renderer, const std::fil
     layer.set_interactive(false);
 }
 
-void mods_screen_contracts(
-    gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox, psprecomp::Runtime &runtime) {
-    // Construct a tiny ISO9660 image and archive entirely from public bytes.
-    // It contains two eight-byte entries and no game executable or assets.
-    constexpr std::size_t block = 2048;
-    std::vector<std::uint8_t> image(26 * block);
-    auto store = [&](std::size_t offset, std::uint32_t value) {
-        for (int byte = 0; byte < 4; ++byte) image[offset + byte] = value >> (byte * 8);
-    };
-    auto record = [&](std::size_t offset, const std::string &name, std::uint32_t lba, std::uint32_t size,
-                      bool directory) {
-        image[offset] = static_cast<std::uint8_t>((33 + name.size() + 1) & ~1u);
-        store(offset + 2, lba);
-        store(offset + 10, size);
-        image[offset + 25] = directory ? 2 : 0;
-        image[offset + 32] = static_cast<std::uint8_t>(name.size());
-        std::copy(name.begin(), name.end(), image.begin() + offset + 33);
-    };
-    image[16 * block] = 1;
-    std::copy_n("CD001", 5, image.begin() + 16 * block + 1);
-    image[16 * block + 6] = 1;
-    record(16 * block + 156, std::string(1, '\0'), 20, block, true);
-    record(20 * block, "PSP_GAME", 21, block, true);
-    record(21 * block, "USRDIR", 22, block, true);
-    record(22 * block, "DATA.BIN;1", 23, block * 3, false);
-    mods::p3rd::Directory directory;
-    directory.directory_blocks = 1;
-    directory.blocks = {1, 2, 3};
-    directory.sizes = {{0, 8}, {1, 8}};
-    directory.trailer.resize(block - 28);
-    mods::p3rd::encrypt(directory.trailer, 0, 28);
-    const auto header = directory.encode();
-    expect(header.size() == block, "synthetic archive directory fills exactly one block");
-    std::copy(header.begin(), header.end(), image.begin() + 23 * block);
-    std::vector<std::uint8_t> entry(block);
-    std::copy_n("PUBLIC!!", 8, entry.begin());
-    mods::p3rd::encrypt(entry, 1, 0);
-    std::copy(entry.begin(), entry.end(), image.begin() + 24 * block);
-    std::fill(entry.begin(), entry.end(), 0);
-    std::copy_n("SECOND!!", 8, entry.begin());
-    mods::p3rd::encrypt(entry, 2, 0);
-    std::copy(entry.begin(), entry.end(), image.begin() + 25 * block);
-    const auto iso_path = sandbox / "public-mod-fixture.iso";
-    {
-        std::ofstream out(iso_path, std::ios::binary);
-        out.write(reinterpret_cast<const char *>(image.data()), image.size());
-    }
-    const auto folder = sandbox / "mods" / "Public";
-    std::filesystem::create_directories(folder);
-    std::ofstream(folder / "mod.ini")
-        << "[MOD INFO]\nName=Public contract\nAuthor=Test fixture\nDescription=Synthetic eight-byte replacement\nType=File\nVersion=HD\nFiles=replacement.bin\nTarget=0000\n";
-    std::ofstream(folder / "replacement.bin", std::ios::binary) << "CHANGED!";
-    IsoImage disc(iso_path);
-    mods::attach_disc(&disc);
-    auto *session = mods::session();
-    expect(session && session->library().mods().size() == 1, "public synthetic archive creates a real mod session");
-    if (!session || session->library().mods().empty()) {
-        mods::attach_disc(nullptr);
-        return;
-    }
-    const auto id = session->library().mods().front().id;
-    expect(!session->library().enabled(id), "new public mod starts disabled");
-    auto check_entry = [&](std::uint64_t offset, std::uint32_t expected, std::uint64_t into, std::uint64_t size) {
-        const auto at = mods::entry_at_offset(offset);
-        expect(at && at->entry == expected && at->into == into && at->size == size,
-            "archive lookup agrees with the active entry boundaries and exact sizes");
-    };
-    check_entry(2 * block + 7, 1, 7, 8);
-    expect(!mods::read_archive_entry(2, block) && !mods::read_archive_entry(1, 7),
-        "archive inspection rejects unknown entries and oversized allocations");
-    const auto original_entry = mods::read_archive_entry(1, 8);
-    expect(original_entry && original_entry->offset == 2 * block && original_entry->bytes.size() == 8,
-        "archive inspection reads the complete original entry within its bound");
-    expect(!mods::entry_at_offset(0) && !mods::entry_at_offset(2 * block + 8),
-        "archive lookup rejects directory bytes and exact-size padding");
-    {
-        std::ofstream out(folder / "replacement.bin", std::ios::binary);
-        out << std::string(block + 17, 'G');
-    }
-    session->library().set_enabled(id, true);
-    session->commit();
-    expect(session->restart_pending() && !mods::serving(), "growing mod waits for restart");
-    check_entry(2 * block, 1, 0, 8);
-    mods::attach_disc(&disc);
-    session = mods::session();
-    expect(session && mods::serving(), "restart activates grown archive layout");
-    check_entry(2 * block + 16, 0, block + 16, block + 17);
-    check_entry(3 * block, 1, 0, 8);
-    if (auto inspected = mods::read_archive_entry(1, 8)) {
-        expect(inspected->offset == 3 * block, "archive inspection uses the active virtual layout");
-        mods::p3rd::decrypt(inspected->bytes, 3, 0);
-        expect(std::string(inspected->bytes.begin(), inspected->bytes.end()) == "SECOND!!",
-            "archive inspection preserves moved entry data");
-    } else {
-        expect(false, "archive inspection can read a moved entry");
-    }
-    expect(!mods::entry_at_offset(2 * block + 17) && !mods::entry_at_offset(4 * block),
-        "grown archive lookup rejects padding and archive end");
-    std::array<std::uint8_t, 8> moved{};
-    expect(mods::read_data_bin(3 * block, moved) == moved.size(), "moved entry is readable");
-    mods::p3rd::decrypt(moved, 3, 0);
-    expect(std::string(moved.begin(), moved.end()) == "SECOND!!", "moved entry is re-keyed for its new offset");
-    session->library().set_enabled(id, false);
-    session->commit();
-    check_entry(3 * block, 1, 0, 8);
-    mods::attach_disc(&disc);
-    session = mods::session();
-    check_entry(2 * block, 1, 0, 8);
-    std::ofstream(folder / "replacement.bin", std::ios::binary) << "CHANGED!";
-
-    auto &layer = ui::Layer::get();
-    layer.set_interactive(true);
-    ImVec2 click{};
-    ScriptedUiMouse mouse(renderer.window());
-    auto frame = [&](bool back = false, bool scroll = false, const char *focused_row = nullptr) {
-        mouse.prepare_frame();
-        layer.begin_frame();
-        ui::begin_panel("##mods-contract", "Mod contract", "", false);
-        ui::begin_content();
-        if (focused_row) {
-            auto *window = ImGui::GetCurrentWindow();
-            ImGui::FocusWindow(window);
-            ImGui::SetFocusID(window->GetID(focused_row), window);
-            ImGui::SetNavCursorVisible(true);
-        }
-        ui::mods_page(back);
-        const auto min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
-        click = {(min.x + max.x) * .5f, (min.y + max.y) * .5f};
-        if (scroll) ImGui::SetScrollHereY(1);
-        ui::begin_footer();
-        ui::hints({{ui::Control::Confirm, "Choose"}, {ui::Control::Back, "Back"}});
-        ui::end_panel();
-        if (ui::text_input_open()) ui::text_input_frame();
-        layer.end_frame();
-        renderer.present_ui(false);
-    };
-    frame(false, true);
-    frame(false, true);
-    frame();
-    // Reproduce a touch scenario's remaining source deterministically. The
-    // next synthetic mouse click must still press/release in its two frames.
-    ImGui::GetIO().AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
-    mouse.move(click);
-    mouse.button(true);
-    frame();
-    expect(ImGui::GetIO().MouseSource == ImGuiMouseSource_Mouse && ImGui::GetIO().MouseClicked[0],
-        "synthetic mod mouse press is not deferred by a previous touch source");
-    mouse.button(false);
-    frame();
-    expect(ImGui::GetIO().MouseReleased[0], "synthetic mod mouse release is processed in its own frame");
-    expect(ui::mods_screen_open(), "selecting installed mod opens real details screen");
-    frame();
-    frame();
-    ImGui::GetIO().AddKeyEvent(ImGuiKey_RightArrow, true);
-    frame();
-    ImGui::GetIO().AddKeyEvent(ImGuiKey_RightArrow, false);
-    frame();
-    expect(session->library().enabled(id) && mods::serving(),
-        "details toggle activates public replacement through real session");
-    std::array<std::uint8_t, 8> bytes{};
-    expect(mods::read_data_bin(block, bytes) == bytes.size(), "active UI mod serves replacement bytes");
-    mods::p3rd::decrypt(bytes, 1, 0);
-    expect(std::string(bytes.begin(), bytes.end()) == "CHANGED!", "replacement selected in UI reaches archive reads");
-    ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftArrow, true);
-    frame();
-    ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftArrow, false);
-    frame();
-    expect(!session->library().enabled(id) && !mods::serving(), "details toggle restores original archive");
-    frame(true);
-    expect(!ui::mods_screen_open() && !ui::take_mods_restart_request(),
-        "back closes mod details without requesting restart");
-    const auto incoming = sandbox / "Incoming";
-    std::filesystem::create_directories(incoming);
-    std::ofstream(incoming / "mod.ini")
-        << "[MOD INFO]\nName=Imported public contract\nType=File\nVersion=HD\nFiles=replacement.bin\nTarget=0000\n";
-    std::ofstream(incoming / "replacement.bin", std::ios::binary) << "IMPORT!!";
-    auto press = [&](ImGuiKey key) {
-        ImGui::GetIO().AddKeyEvent(key, true);
-        frame();
-        ImGui::GetIO().AddKeyEvent(key, false);
-        frame();
-    };
-    frame();
-    frame();
-    frame(false, false, "Import Mod…");
-    press(ImGuiKey_Space);
-    for (int settle = 0; settle < 4 && !ui::mods_screen_open(); ++settle) frame();
-    expect(ui::mods_screen_open(), "import row opens mod folder browser");
-    const std::string dropped_path = incoming.string();
-    SDL_Event drop{};
-    drop.type = SDL_EVENT_DROP_FILE;
-    drop.drop.windowID = SDL_GetWindowID(renderer.window());
-    drop.drop.data = dropped_path.c_str();
-    expect(SDL_PushEvent(&drop), "synthetic mod folder drop queues");
-    renderer.pump_events();
-    frame();
-    frame();
-    frame();
-    frame(false, false, "Import This Mod");
-    press(ImGuiKey_Space);
-    for (int settle = 0; settle < 5 && session->library().mods().size() != 2; ++settle) frame();
-    frame();
-    expect(session->library().mods().size() == 2 &&
-            std::filesystem::is_regular_file(sandbox / "mods" / "Incoming" / "replacement.bin"),
-        "review confirmation imports public mod and refreshes real library");
-    expect(std::all_of(session->library().mods().begin(), session->library().mods().end(),
-               [&](const auto &mod) { return !session->library().enabled(mod.id); }),
-        "imported mods stay disabled");
-    frame(true);
-    expect(!ui::mods_screen_open(), "back closes import result");
-    frame(false, false, "Import Mod…");
-    frame(false, false, "Import Mod…");
-    press(ImGuiKey_Space);
-    std::ofstream(incoming / "replacement.bin", std::ios::binary) << "SECOND!!";
-    expect(SDL_PushEvent(&drop), "replacement mod drop queues");
-    renderer.pump_events();
-    frame();
-    frame();
-    frame(false, false, "Import This Mod");
-    frame(false, false, "Import This Mod");
-    press(ImGuiKey_Space);
-    frame();
-    bool mod_backup{};
-    for (const auto &backup : std::filesystem::recursive_directory_iterator(sandbox / "mods" / ".backup")) {
-        if (backup.path().filename() == "replacement.bin") mod_backup = true;
-    }
-    expect(mod_backup && session->library().mods().size() == 2,
-        "reimport replaces existing mod while preserving old public bytes in backup");
-    frame(true);
-    for (const auto &mod : session->library().mods()) session->library().set_enabled(mod.id, true);
-    session->commit();
-    frame();
-    expect(!session->wanted().conflicts.empty(), "two enabled public file mods expose actual same-file conflict");
-    frame(false, false, "Use Mods");
-    press(ImGuiKey_Space);
-    expect(!session->library().master() && !mods::serving(),
-        "master off restores unmodified archive despite enabled mods");
-    frame(false, false, "Use Mods");
-    press(ImGuiKey_Space);
-    expect(session->library().master(), "master toggle restores enabled mod policy");
-    for (const auto &mod : session->library().mods()) session->library().set_enabled(mod.id, false);
-    session->commit();
-    const auto gear_folder = sandbox / "mods" / "ZEquipment";
-    std::filesystem::create_directories(gear_folder);
-    std::ofstream(gear_folder / "mod.ini") << "[MOD INFO]\nName=Public equipment\nType=EquipHEAD\nFiles=helmet.bin\n";
-    std::ofstream(gear_folder / "helmet.bin", std::ios::binary) << "PUBLIC!!";
-    session->rescan();
-    const auto gear = std::find_if(session->library().mods().begin(), session->library().mods().end(),
-        [](const auto &mod) { return mod.name == "Public equipment"; });
-    expect(gear != session->library().mods().end() && gear->slots.size() == 1,
-        "public equipment mod exposes one real armor slot");
-    if (gear != session->library().mods().end()) {
-        const auto gear_id = gear->id;
-        for (int move = 0; move < 3; ++move) session->library().move(gear_id, -1);
-        session->commit();
-        frame(false, true);
-        frame(false, true);
-        frame();
-        ImGui::GetIO().AddMousePosEvent(click.x, click.y);
-        ImGui::GetIO().AddMouseButtonEvent(0, true);
-        frame();
-        ImGui::GetIO().AddMouseButtonEvent(0, false);
-        frame();
-        expect(ui::mods_screen_open(), "equipment row opens details");
-        frame(false, false, "Replaces (Head armour)");
-        frame(false, false, "Replaces (Head armour)");
-        press(ImGuiKey_Space);
-        expect(ui::text_input_open(), "equipment replacement opens filtered hex editor");
-        ImGui::GetIO().AddInputCharactersUTF8("0000");
-        press(ImGuiKey_Enter);
-        frame();
-        const auto chosen = session->library().choice(gear_id);
-        expect(chosen.slots.size() == 1 && chosen.slots[0] == mods::FileId{0},
-            "equipment hex editor stores exact public file id");
-        frame(false, false, "Use My Current Armor");
-        press(ImGuiKey_Space);
-        expect(session->library().choice(gear_id).slots[0] == mods::FileId{0},
-            "absent game hunter leaves configured armor slot unchanged");
-        frame(false, false, "No Armor");
-        press(ImGuiKey_Space);
-        auto &ram = runtime.memory();
-        ram.store16(game::kCharacter, 0xff34); // Public one-letter hunter.
-        ram.store8(game::kCharacter + game::kCharacterSex, 0);
-        ram.store8(game::kCharacter + game::kCharacterInnerWear, 0);
-        const auto worn = game::kCharacter + game::kCharacterArmor + 4 * game::kEquipmentRecord;
-        ram.store8(worn, 1);
-        ram.store8(worn + 1, 4);
-        ram.store16(worn + 2, 1);
-        ram.store16(game::kArmorFileBase + 8, 10);
-        ram.store16(game::kArmorFileBase + 10, 20);
-        ram.store16(game::kHeadData + game::kArmorRecord, 3);
-        ram.store8(game::kHeadData + game::kArmorRecord + 4, 0x0f);
-        frame(false, false, "Use My Current Armor");
-        press(ImGuiKey_Space);
-        expect(session->library().choice(gear_id).slots[0] == mods::FileId{13} && session->library().enabled(gear_id),
-            "loaded synthetic hunter selects exact worn head model and enables mod");
-        frame(false, false, "No Armor");
-        press(ImGuiKey_Space);
-        expect(session->library().choice(gear_id).slots[0] == mods::FileId{10},
-            "No armor selects synthetic bare head base model");
-        ram.store16(game::kCharacter, 0);
-        frame(true);
-        expect(!ui::mods_screen_open(), "Back closes equipment details");
-    }
-    layer.set_interactive(false);
-    mods::attach_disc(nullptr);
-}
 
 void camera_probe_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox) {
     psprecomp::Runtime runtime(32u * 1024u * 1024u);
@@ -5595,7 +5285,7 @@ void touch_menu_footer_contracts(gpu::VulkanRenderer &renderer, const std::files
     consume();
     io.AddKeyEvent(ImGuiKey_W, false);
     consume();
-    expect(ui::menu_over_game() && !footer() && !touch_tabs() && selected_tab() == (before + 1) % 7,
+    expect(ui::menu_over_game() && !footer() && !touch_tabs() && selected_tab() == (before + 1) % 6,
         "reopening after a touch close restores keyboard tab navigation and ordinary hints");
     SDL_Event escape{};
     escape.type = SDL_EVENT_KEY_DOWN;
@@ -5643,20 +5333,13 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
         }
         return nullptr;
     };
-    auto *tab_strip = find_tab_strip();
-    expect(tab_strip && tab_strip->ScrollMax.x > 0.0f, "seven menu tabs overflow into a horizontally scrollable strip");
-    for (int tab = 0; tab < 7; ++tab) {
+    for (int tab = 0; tab < 6; ++tab) {
         ImGui::GetIO().AddKeyEvent(ImGuiKey_W, true);
         frame();
         ImGui::GetIO().AddKeyEvent(ImGuiKey_W, false);
         frame();
         expect(ui::menu_over_game() && !ui::take_quit_request(),
             "visiting each page retains menu without requesting quit");
-        if (tab == 5) {
-            tab_strip = find_tab_strip();
-            expect(
-                tab_strip && tab_strip->Scroll.x > 0.0f, "keyboard navigation scrolls the selected last tab into view");
-        }
     }
     expect(settings::current().volume == volume, "rendering all settings pages leaves volume unchanged");
     auto change_video = [&](const char *label, ImGuiKey key) {
@@ -6390,7 +6073,6 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
             reset_qol.adhoc == before_qol_reset.adhoc && reset_qol.adhoc_server == before_qol_reset.adhoc_server,
         "QoL defaults preserve other pages");
     settings::current() = before_qol_reset;
-    page();
     page();
     cycle_setting("When the Game Asks for a Name", &settings::Settings::name_entry);
     const auto saved_hunter_name = settings::current().name;
@@ -7848,7 +7530,6 @@ int run_contracts(int scripts) {
     setup_screen_contracts(renderer, sandbox);
     texture_pack_screen_contracts(renderer, sandbox);
     save_screen_contracts(renderer, sandbox);
-    mods_screen_contracts(renderer, sandbox, fixture.runtime);
     bindings_editor_contracts(renderer);
     hud_editor_contracts(renderer);
     hud_gamepad_contracts(renderer);

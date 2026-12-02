@@ -4,9 +4,8 @@
 #include "debug/encounter.hpp"
 #include "debug/game_state.hpp"
 #include "debug/quest_start.hpp"
+#include "game/data_bin.hpp"
 #include "game/guest_ram.hpp"
-#include "mods/mhp3rd_data_bin.hpp"
-#include "mods/mhp3rd_mods.hpp"
 
 #include "adhoc/session.hpp"
 #include "hle/hle_common.hpp"
@@ -93,7 +92,7 @@ const char *initial_area_name() {
 
 bool encounter_writes_allowed() {
     const auto &held = state().held;
-    return blocked_reason().empty() && !mods::serving() && !held.health && !held.stamina && !held.timer &&
+    return blocked_reason().empty() && !held.health && !held.stamina && !held.timer &&
         !held.one_hit;
 }
 
@@ -121,14 +120,11 @@ void run_pending(Ram &ram) {
     }
 }
 
-// A DATA.BIN entry's plain bytes, as the game reads the archive (with a mod's
-// files in it when mods are on). The directory is read again each time: mods
-// can move entries while the game runs.
+// A DATA.BIN entry's plain bytes, as the game reads the archive.
 std::optional<std::vector<std::uint8_t>> read_entry(std::uint32_t entry) {
-    namespace db = mods::p3rd;
-    const std::uint64_t archive = mods::data_bin_size();
+    namespace db = data_bin;
     std::vector<std::uint8_t> head(db::kBlock);
-    head.resize(mods::read_data_bin(0u, head));
+    head.resize(read_data_bin(0u, head));
     if (head.size() < 4u) return std::nullopt;
     std::vector<std::uint8_t> first(head.begin(), head.begin() + 4);
     db::decrypt(first, 0u, 0u);
@@ -136,12 +132,12 @@ std::optional<std::vector<std::uint8_t>> read_entry(std::uint32_t entry) {
         first[0] | first[1] << 8u | first[2] << 16u | static_cast<std::uint32_t>(first[3]) << 24u;
     if (blocks == 0u || blocks >= 512u) return std::nullopt;
     std::vector<std::uint8_t> encrypted(static_cast<std::size_t>(blocks) * db::kBlock);
-    encrypted.resize(mods::read_data_bin(0u, encrypted));
-    const std::optional<db::Directory> directory = db::Directory::parse(encrypted, archive);
+    encrypted.resize(read_data_bin(0u, encrypted));
+    const std::optional<db::Directory> directory = db::Directory::parse(encrypted, data_bin_size());
     if (!directory || entry >= directory->entries()) return std::nullopt;
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(directory->size(entry)));
     const std::uint32_t block = directory->blocks[entry];
-    bytes.resize(mods::read_data_bin(static_cast<std::uint64_t>(block) * db::kBlock, bytes));
+    bytes.resize(read_data_bin(static_cast<std::uint64_t>(block) * db::kBlock, bytes));
     if (!db::verbatim_magic(bytes)) db::decrypt(bytes, block, 0u);
     return bytes;
 }
@@ -280,8 +276,8 @@ void request_encounter_start() {
     const auto copy = *quest;
     request("prepare Barioth encounter", [copy](Ram &ram) {
         auto &s = state();
-        if (mods::serving() || s.held.health || s.held.stamina || s.held.timer || s.held.one_hit)
-            return std::string("encounter refused: disable DATA.BIN mods and held quest cheats");
+        if (s.held.health || s.held.stamina || s.held.timer || s.held.one_hit)
+            return std::string("encounter refused: disable held quest cheats");
         auto result = s.encounter.begin(ram, copy, monotonic_ms());
         if (result == "encounter preparing barioth-tundra" && !s.encounter_hook) {
             s.runtime->register_function(encounter::kInitialAreaChoice, &initial_area_choice, "encounter_initial_area");
