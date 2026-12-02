@@ -1,11 +1,15 @@
 // Events, all with "seq" (order across threads), "us" (emulated time) and "thread":
 //   enter        a call from outside into one of the cut's entries: pc, ra, args a0-a3 t0-t3, f12-f15, mem
 //   return       that entry returning: pc, v0 v1 f0, mem (the entry's pointer arguments again)
-//   call         the cut calling code outside it: pc (target), ra, args, f12-f15
+//   call         the cut calling code outside it: pc (target), ra, args, f12-f15, mem (pointer arguments the cut
+//                description names for that target)
 //   call_return  that call returning: pc, v0 v1 f0
 //   tail         the cut jumping to code outside it without a call; that code returns for the entry
 //   import       the cut calling firmware: stub, name, args; import_return: v0 v1 as the firmware left them
-//   stray        code of the cut entered from outside other than through an entry: pc, ra
+//   memory       guest memory a firmware function of B reads for the cut (the description's reads), before the import
+//                event, whenever its content at that address changed: addr, bytes
+//   stray        code of the cut entered from outside other than through an entry: pc, ra. The cut description misses
+//                an entry, so the recording fails at its end
 //   escape       an open call left without returning (its thread unwound past it): pc
 //   audio_output channel, left, right, frames, offset (into audio.pcm, in samples), cut (made while the cut ran)
 //   access       code outside the cut touching the cut's data: pc (the function last dispatched), addr, write, value
@@ -80,13 +84,17 @@ struct Recorder {
     psprecomp::Runtime *runtime{};
     std::vector<Range> code;
     // per entry, argument register to bytes to record
-    std::map<std::uint32_t, std::vector<std::pair<int, std::uint32_t>>> entries;
+    std::map<std::uint32_t, std::vector<std::pair<int, std::uint32_t>>> entries, calls;
     // import stub to firmware function name
     std::unordered_map<std::uint32_t, std::string> imports;
+    // per import stub, pointer and size registers of the memory it reads for the cut
+    std::unordered_map<std::uint32_t, std::vector<std::pair<int, int>>> reads;
+    // per address read for the cut, the hash of the content last written
+    std::unordered_map<std::uint32_t, std::size_t> read_hashes;
     std::unordered_map<std::int32_t, std::vector<Frame>> stacks;
     std::unordered_map<std::int32_t, std::uint32_t> slots;
     std::ofstream events, pcm;
-    std::uint64_t seq{}, samples{};
+    std::uint64_t seq{}, samples{}, strays{};
     std::string ranges;
 
     std::vector<Range> data;
@@ -222,12 +230,13 @@ void follow(std::int32_t thread) {
     set_open(!stack.empty() && stack.back().kind == Kind::Entry);
 }
 
-void memory(std::ostringstream &line, std::uint32_t entry, const psprecomp::AllegrexContext &ctx) {
+void memory(std::ostringstream &line, const std::vector<std::pair<int, std::uint32_t>> &pointers,
+    const psprecomp::AllegrexContext &ctx) {
     const bool was = rec().open;
     set_open(true);
     line << ", \"mem\": {";
     bool first = true;
-    for (const auto &[reg, size] : rec().entries.at(entry)) {
+    for (const auto &[reg, size] : pointers) {
         line << (first ? "" : ", ") << "\"a" << reg - 4 << "\": " << bytes(ctx.gpr[reg], size);
         first = false;
     }
@@ -271,12 +280,13 @@ void dispatch(psprecomp::AllegrexContext &ctx, std::uint32_t pc, std::int32_t th
             auto line = begin("stray", thread);
             line << ", \"pc\": " << hex(pc) << ", \"ra\": " << hex(ctx.gpr[31]);
             end(line);
+            ++rec().strays;
             return;
         }
         auto line = begin("enter", thread);
         line << ", \"pc\": " << hex(pc) << ", \"ra\": " << hex(ctx.gpr[31]);
         args(line, ctx);
-        memory(line, pc, ctx);
+        memory(line, rec().entries.at(pc), ctx);
         end(line);
         push(thread, ctx, Kind::Entry, pc);
         return;
@@ -286,6 +296,7 @@ void dispatch(psprecomp::AllegrexContext &ctx, std::uint32_t pc, std::int32_t th
         auto line = begin("call", thread);
         line << ", \"pc\": " << hex(pc) << ", \"ra\": " << hex(ctx.gpr[31]);
         args(line, ctx);
+        memory(line, rec().calls[pc], ctx);
         end(line);
         push(thread, ctx, Kind::Call, pc);
         return;
@@ -324,7 +335,7 @@ void sentinel(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
     auto line = begin(frame.kind == Kind::Call ? "call_return" : "return", thread);
     line << ", \"pc\": " << hex(frame.pc);
     results(line, ctx);
-    if (frame.kind != Kind::Call) memory(line, frame.pc, ctx);
+    if (frame.kind != Kind::Call) memory(line, rec().entries.at(frame.pc), ctx);
     end(line);
     ctx.gpr[31] = frame.ra;
     ctx.pc = frame.ra;
@@ -335,6 +346,18 @@ bool pre_import(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
     flush();
     const std::int32_t thread = psprecomp::runtime_thread_uid();
     if (!inside(thread)) return false;
+    if (const auto found = rec().reads.find(ctx.pc); found != rec().reads.end())
+        for (const auto &[pointer, size] : found->second) {
+            const std::uint32_t at = ctx.gpr[pointer];
+            const std::string content = bytes(at, ctx.gpr[size]);
+            const std::size_t hash = std::hash<std::string>{}(content);
+            if (const auto known = rec().read_hashes.find(at); known != rec().read_hashes.end() && known->second == hash)
+                continue;
+            rec().read_hashes[at] = hash;
+            auto line = begin("memory", thread);
+            line << ", \"addr\": " << hex(at) << ", \"bytes\": " << content;
+            end(line);
+        }
     auto line = begin("import", thread);
     line << ", \"stub\": " << hex(ctx.pc) << ", \"name\": \"" << rec().imports.at(ctx.pc) << "\"";
     args(line, ctx);
@@ -392,10 +415,19 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
     r.code = cut.code;
     r.ranges = cut.code_text;
     r.entries = cut.entries;
+    r.calls = cut.calls;
     r.data = cut.data;
-    for (const psprecomp::PspImport &import : imports)
-        r.imports[import.stub_address] = runtime.nids().resolve(import.library, import.nid).value_or(
+    for (const psprecomp::PspImport &import : imports) {
+        const std::string name = runtime.nids().resolve(import.library, import.nid).value_or(
             import.library + "_" + psprecomp::hex32(import.nid));
+        r.imports[import.stub_address] = name;
+        if (const auto found = cut.reads.find(name); found != cut.reads.end()) r.reads[import.stub_address] = found->second;
+    }
+    for (const auto &[name, pointers] : cut.reads) {
+        const bool imported = std::any_of(r.reads.begin(), r.reads.end(),
+            [&](const auto &stub) { return r.imports.at(stub.first) == name; });
+        if (!imported) throw psprecomp::Error("cut recorder: the game imports no " + name);
+    }
     const std::string base = dir;
     r.events.open(base + "/events.jsonl");
     r.pcm.open(base + "/audio.pcm", std::ios::binary);
@@ -436,6 +468,9 @@ void finish_cut_recorder() {
     r.events.close();
     r.pcm.close();
     std::cout << "[record] " << r.seq << " events, " << r.samples << " audio samples\n";
+    if (r.strays != 0u)
+        throw psprecomp::Error("cut recorder: " + std::to_string(r.strays) +
+            " strays: the cut description misses entries, see the stray events");
 }
 
 void audio_output(std::uint32_t channel, std::uint32_t left, std::uint32_t right, std::span<const std::int16_t> pcm) {

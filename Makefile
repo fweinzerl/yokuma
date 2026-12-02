@@ -9,7 +9,7 @@ BIN := $(BUILD_DIR)/bin/yokuma
 # The four renderer UI variants repeat the default one and take most of the test time.
 UI_VARIANTS := renderer_ui_(compat|legacy|opaque_legacy|checked)
 
-.PHONY: help configure game generate yokuma overlays run smoke record replay trace test-quick test
+.PHONY: help configure game generate yokuma overlays run smoke record replay trace bench test-quick test
 
 help:
 	@printf '%s\n' \
@@ -23,9 +23,10 @@ help:
 	  'make record SCENARIO=dir         Play and record a scenario until the window closes' \
 	  'make replay SCENARIO=dir         Replay a scenario headless and check it' \
 	  'make trace CUT=name              Build a cut recompiled for recording (bin/cuts)' \
+  'make bench CUT=name RECORDING=dir Run the native code of a cut against a recording' \
 	  'make test-quick                  Tests without the renderer UI variants' \
 	  'make test                        All tests' \
-	  'Overrides: BUILD_DIR JOBS GAME_DIR CMAKE_ARGS SCENARIO CUT'
+	  'Overrides: BUILD_DIR JOBS GAME_DIR CMAKE_ARGS SCENARIO CUT RECORDING'
 
 configure:
 	cmake -S . -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_PROFILE=mhp3rd -DMHP3RD_RENDERER_TESTS=ON $(CMAKE_ARGS)
@@ -58,6 +59,10 @@ trace:
 	python3 profiles/mhp3rd/scripts/trace_cut.py profiles/mhp3rd/cuts/$(CUT).json $(BUILD_DIR)
 	cmake $(BUILD_DIR)
 	cmake --build $(BUILD_DIR) --target cut_$(CUT) -j $(JOBS)
+
+bench:
+	cargo build --release --manifest-path profiles/mhp3rd/native/Cargo.toml --target-dir $(BUILD_DIR)/native
+	$(BUILD_DIR)/native/release/bench profiles/mhp3rd/cuts/$(CUT).json "$(RECORDING)"
 
 test-quick:
 	cmake --build $(BUILD_DIR) --target psprecomp_test_binaries -j $(JOBS)

@@ -81,6 +81,12 @@ std::uint32_t address(const std::string &s) {
     return static_cast<std::uint32_t>(value);
 }
 
+int argument(const std::string &reg) {
+    if (reg.size() != 2u || reg[0] != 'a' || reg[1] < '0' || reg[1] > '3')
+        throw psprecomp::Error("cut: pointer argument must be a0-a3, not " + reg);
+    return 4 + (reg[1] - '0');
+}
+
 std::vector<Range> ranges(const Json &list) {
     std::vector<Range> out;
     for (const Json &range : list.array())
@@ -104,14 +110,17 @@ Cut load_cut(const std::string &path) {
     cut.data = ranges(json.at("data"));
     for (const Json &range : json.at("code").array())
         cut.code_text += (cut.code_text.empty() ? "" : ",") + range.array().at(0).str() + "-" + range.array().at(1).str();
-    for (const auto &[entry, pointers] : json.at("entries").object()) {
-        auto &list = cut.entries[address(entry)];
-        for (const auto &[reg, size] : pointers.object()) {
-            if (reg.size() != 2u || reg[0] != 'a' || reg[1] < '0' || reg[1] > '3')
-                throw psprecomp::Error("cut: pointer argument must be a0-a3, not " + reg);
-            list.push_back({4 + (reg[1] - '0'), static_cast<std::uint32_t>(std::get<long long>(size.value))});
+    const auto pointers = [](const Json &list, auto &out) {
+        for (const auto &[at, registers] : list.object()) {
+            auto &found = out[address(at)];
+            for (const auto &[reg, size] : registers.object())
+                found.push_back({argument(reg), static_cast<std::uint32_t>(std::get<long long>(size.value))});
         }
-    }
+    };
+    pointers(json.at("entries"), cut.entries);
+    pointers(json.at("calls"), cut.calls);
+    for (const auto &[function, pointers] : json.at("reads").object())
+        for (const auto &[reg, size] : pointers.object()) cut.reads[function].push_back({argument(reg), argument(size.str())});
     return cut;
 }
 

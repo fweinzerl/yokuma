@@ -18,6 +18,10 @@ struct Cut {
     std::vector<Range> code, data;
     // per entry, argument register and the bytes it points at
     std::map<std::uint32_t, std::vector<std::pair<int, std::uint32_t>>> entries;
+    // per call target outside the cut, argument register and the bytes it points at
+    std::map<std::uint32_t, std::vector<std::pair<int, std::uint32_t>>> calls;
+    // per firmware function of B, the registers of a pointer and of the size of the guest memory it reads for A
+    std::map<std::string, std::vector<std::pair<int, int>>> reads;
     // the code ranges as written, "start-end,start-end"
     std::string code_text;
 };
