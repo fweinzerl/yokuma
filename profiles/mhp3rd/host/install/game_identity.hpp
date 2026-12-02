@@ -1,7 +1,7 @@
 #pragma once
 
 // Identity of the one release this profile supports. The hashes match
-// config/mhp3rd_npjb40001.toml and the profile README.
+// config/mhp3rd_npjb40001.toml.
 namespace mhp3rd::install {
 
 // DISC_ID in PSP_GAME/PARAM.SFO.

@@ -20,7 +20,7 @@ class GuestMemory;
 // collision checks, its presets for every other mode, and the hunter's
 // movement, which stays relative to the camera as it always is.
 //
-// NPJB-40001, as traced in a quest (see the profile README):
+// NPJB-40001, as traced in a quest:
 // - The large monsters are a table of five pointers at 0x0A1B0AE0, in the
 //   quest overlay's data (docs/DEBUG_MENU.md). Each object keeps its position
 //   as three floats at +0x80, its health (s16) at +0x246 and its most health

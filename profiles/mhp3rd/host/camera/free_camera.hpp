@@ -31,7 +31,7 @@ struct DrawCall;
 // view again, so the game's camera is back exactly as it was.
 //
 // What the game culls against its own camera it never draws, so it is not
-// in the picture from anywhere else either: see the profile README.
+// in the picture from anywhere else either.
 namespace mhp3rd::camera {
 
 using Matrix = std::array<float, 16>; // column major, as the GE's matrices are expanded
