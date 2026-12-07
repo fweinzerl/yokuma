@@ -8,6 +8,7 @@ use super::reverb;
 use super::sound::{Sound, State};
 use super::{Driver, DRIVER};
 use crate::seam;
+use crate::seam::{read_u32, read_u8, write_u32};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub const ENTRIES: &[u32] = &[INTAKE, MIXER_INIT, DRIVER_INIT, QUERY, OUTPUT, DRIVER_STEP];
@@ -69,22 +70,6 @@ pub fn enter(entry: u32) {
 fn fail(message: &str) -> ! {
     eprintln!("ERROR: sound_driver: {message}");
     std::process::exit(1)
-}
-
-fn read_u32(address: u32) -> u32 {
-    let mut bytes = [0u8; 4];
-    seam::read(address, &mut bytes);
-    u32::from_le_bytes(bytes)
-}
-
-fn write_u32(address: u32, value: u32) {
-    seam::write(address, &value.to_le_bytes());
-}
-
-fn read_u8(address: u32) -> u8 {
-    let mut byte = [0u8; 1];
-    seam::read(address, &mut byte);
-    byte[0]
 }
 
 /// The output thread, which never returns.

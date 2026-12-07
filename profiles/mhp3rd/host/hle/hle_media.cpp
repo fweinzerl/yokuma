@@ -114,6 +114,7 @@ struct MediaState {
     struct ListRun {
         std::uint32_t pc{};
         std::uint32_t stall{};
+        bool jumped{}; // entered as a BASE/JUMP pair enters it (GeState::jump)
     };
     struct FrameRecording {
         std::optional<gpu::GeState> start;
@@ -160,16 +161,44 @@ void block_transfer(Runtime &rt, const gpu::BlockTransfer &transfer) {
 #endif
 }
 
+// Keeps a part of the frame's display lists for the photo mode and the HUD layout editor (replay_frame).
+void record_run(const MediaState::ListRun &run) {
+    if (!camera::free_camera_active() && !gpu::hud::layout_enabled()) return;
+    MediaState::FrameRecording &recording = media().recording;
+    if (!recording.start) recording.start = media().ge;
+    recording.runs.push_back(run);
+}
+
+// Runs `body` as one display list, with the renderer's sinks on the GE.
+template <typename Body> void with_sinks(Runtime &rt, Body body) {
+    const perf::Clock::time_point start = perf::Clock::now();
+#if defined(MHP3RD_HAS_RENDERER)
+    if (media().renderer && media().renderer->available()) {
+        gpu::VulkanRenderer &renderer = *media().renderer;
+        const psprecomp::GuestMemory &memory = rt.memory();
+        renderer.begin_display_list();
+        media().ge.set_raw_vertices(renderer.gpu_decode(), renderer.check_gpu_decode());
+        media().ge.set_skinning_replay(renderer.skinning_replay());
+        media().ge.set_draw_sink([&renderer, &memory](const gpu::DrawCall &call) { renderer.submit(call, memory); });
+        media().ge.set_view_hook(camera::free_camera_view_hook(memory));
+    }
+#endif
+    media().ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
+    {
+        const perf::SplitScope split(perf::Split::Lists);
+        body();
+    }
+    media().ge.set_draw_sink(nullptr);
+    media().ge.set_view_hook(nullptr);
+    media().ge.set_transfer_sink(nullptr);
+    perf::add_render_time(perf::Clock::now() - start);
+}
+
 void run_ge_list(Runtime &rt, std::uint32_t id) {
     auto found = media().ge_lists.find(id);
     if (found == media().ge_lists.end()) return;
-    const perf::Clock::time_point start = perf::Clock::now();
     GeList &list = found->second;
-    if (camera::free_camera_active() || gpu::hud::layout_enabled()) {
-        MediaState::FrameRecording &recording = media().recording;
-        if (!recording.start) recording.start = media().ge;
-        recording.runs.push_back({list.pc, list.stall});
-    }
+    record_run({list.pc, list.stall});
     const GeCallback *callback = nullptr;
     if (const auto cb = media().ge_callbacks.find(list.callback); cb != media().ge_callbacks.end())
         callback = &cb->second;
@@ -184,33 +213,17 @@ void run_ge_list(Runtime &rt, std::uint32_t id) {
         call.arguments = {signal & 0xFFFFu, finish ? callback->finish_argument : callback->signal_argument, pc, 0u};
         kernel().queue_interrupt(std::move(call));
     });
-#if defined(MHP3RD_HAS_RENDERER)
-    if (media().renderer && media().renderer->available()) {
-        gpu::VulkanRenderer &renderer = *media().renderer;
-        const psprecomp::GuestMemory &memory = rt.memory();
-        renderer.begin_display_list();
-        media().ge.set_raw_vertices(renderer.gpu_decode(), renderer.check_gpu_decode());
-        media().ge.set_skinning_replay(renderer.skinning_replay());
-        media().ge.set_draw_sink([&renderer, &memory](const gpu::DrawCall &call) { renderer.submit(call, memory); });
-        media().ge.set_view_hook(camera::free_camera_view_hook(memory));
-    }
-#endif
-    media().ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
-
     bool finished = false;
-    try {
-        const perf::SplitScope split(perf::Split::Lists);
-        list.pc = media().ge.execute(rt.memory(), list.pc, list.stall, finished);
-    } catch (const psprecomp::Error &error) {
-        // A malformed list must not take the whole run down: drop it and carry on.
-        log_once("ge-list-error", std::string("[ge] display list aborted: ") + error.what());
-        finished = true;
-    }
+    with_sinks(rt, [&] {
+        try {
+            list.pc = media().ge.execute(rt.memory(), list.pc, list.stall, finished);
+        } catch (const psprecomp::Error &error) {
+            // A malformed list must not take the whole run down: drop it and carry on.
+            log_once("ge-list-error", std::string("[ge] display list aborted: ") + error.what());
+            finished = true;
+        }
+    });
     list.done = finished;
-    media().ge.set_draw_sink(nullptr);
-    media().ge.set_view_hook(nullptr);
-    media().ge.set_transfer_sink(nullptr);
-    perf::add_render_time(perf::Clock::now() - start);
 }
 
 #if defined(MHP3RD_HAS_RENDERER)
@@ -303,7 +316,7 @@ void replay_frame(Runtime &rt, gpu::VulkanRenderer &renderer) {
         ge.set_view_hook(camera::free_camera_view_hook(memory));
         bool finished = false;
         try {
-            (void)ge.execute(memory, run.pc, run.stall, finished);
+            (void)ge.execute(memory, run.jumped ? ge.jump(memory, run.pc) : run.pc, run.stall, finished);
         } catch (const psprecomp::Error &error) {
             log_once(
                 "ge-replay-error", std::string("[freecam] display list aborted in the photo mode: ") + error.what());
@@ -438,6 +451,10 @@ std::uint64_t frame_start_us(std::uint64_t latest_vblank_us) {
 
 void present_frame(Runtime &rt) {
     load_trace::note_flip();
+    if (static const bool trace = std::getenv("MHP3RD_TRACE_GE_HASH") != nullptr; trace) {
+        static std::uint64_t flips = 0u;
+        std::cout << "[ge-hash] " << flips++ << " " << std::hex << media().ge.command_hash() << std::dec << "\n";
+    }
     // Overlays are swapped between frames; re-check before drawing the next one.
     revalidate_overlays(rt);
     // The menu, drawn below, reads the game's memory between frames.
@@ -757,6 +774,32 @@ void register_display_ctrl(HleRegistrar &hle) {
         kernel().block(ctx, wait, count);
     });
 }
+
+} // namespace
+
+void run_native_list(Runtime &rt, std::span<const std::uint32_t> runs, bool jumped) {
+    const psprecomp::GuestMemory &memory = rt.memory();
+    perf::count_display_list();
+    media().ge.set_signal_sink(nullptr);
+    with_sinks(rt, [&] {
+        for (std::size_t i = 0; i + 1u < runs.size(); i += 2u) {
+            const std::uint32_t start = runs[i] & 0x0FFFFFFFu;
+            const std::uint32_t stall = runs[i + 1u] & 0x0FFFFFFFu;
+            record_run({start, stall, jumped});
+            const std::uint32_t pc = jumped ? media().ge.jump(memory, start) : start;
+            if (pc != start)
+                throw psprecomp::Error(
+                    "ge: a JUMP to " + psprecomp::hex32(start) + " lands at " + psprecomp::hex32(pc));
+            bool finished = false;
+            const std::uint32_t end = media().ge.execute(memory, pc, stall, finished);
+            if (stall != 0u ? end != stall : !finished)
+                throw psprecomp::Error("ge: the list part at " + psprecomp::hex32(start) + " stopped at " +
+                    psprecomp::hex32(end) + ", not at " + (stall != 0u ? psprecomp::hex32(stall) : "its END"));
+        }
+    });
+}
+
+namespace {
 
 void register_ge(HleRegistrar &hle) {
     hle.add(

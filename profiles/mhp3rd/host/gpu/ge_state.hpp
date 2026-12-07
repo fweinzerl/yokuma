@@ -271,6 +271,12 @@ public:
     // Runs commands from `pc` until `stall` (0 = no stall) or END. Returns the
     // address execution stopped at; `finished` reports whether the list ended.
     std::uint32_t execute(const GuestMemory &memory, std::uint32_t pc, std::uint32_t stall, bool &finished);
+    // Enters `pc` the way a BASE/JUMP pair at the end of a list part does: BASE takes its high byte. Returns where
+    // the JUMP lands.
+    std::uint32_t jump(const GuestMemory &memory, std::uint32_t pc);
+    // MHP3RD_TRACE_GE_HASH: a hash of the commands executed so far, BASE and JUMP left out, so that two runs whose
+    // list parts are linked differently compare equal.
+    [[nodiscard]] std::uint64_t command_hash() const noexcept { return command_hash_; }
 
     [[nodiscard]] const RenderTarget &target() const noexcept { return target_; }
     [[nodiscard]] std::uint64_t draw_count() const noexcept { return draw_count_; }
@@ -337,6 +343,7 @@ private:
     std::uint64_t draw_count_{};
     std::uint64_t vertex_count_{};
     std::uint64_t unhandled_commands_{};
+    std::uint64_t command_hash_{0xCBF29CE484222325ull};
     bool raw_vertices_{};
     bool raw_also_decoded_{};
     bool full_skinning_span_{};

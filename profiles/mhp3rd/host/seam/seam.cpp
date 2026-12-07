@@ -4,6 +4,8 @@
 // kSeamReturnStub, which switches into the fiber again. A finished fiber returns to the entry's caller and is reused.
 #include "seam/seam.hpp"
 
+#include "gpu/game_hud.hpp"
+#include "hle/hle_common.hpp"
 #include "kernel/kernel.hpp"
 #include "psprecomp/common.hpp"
 
@@ -212,6 +214,23 @@ std::uint64_t seam_call_original() {
 void seam_read(std::uint32_t address, std::uint8_t *out, std::uint32_t size) {
     if (mhp3rd::seam::seam().trace) std::cout << "[seam] read " << psprecomp::hex32(address) << " " << size << "\n";
     std::memcpy(out, mhp3rd::seam::guest(address, size), size);
+}
+
+void seam_ge_run(const std::uint32_t *runs, std::uint32_t count, bool jumped) {
+    mhp3rd::seam::context();
+    if (mhp3rd::seam::seam().trace) std::cout << "[seam] ge " << count << " parts\n";
+    try {
+        mhp3rd::run_native_list(*mhp3rd::seam::seam().runtime, {runs, 2u * count}, jumped);
+    } catch (const std::exception &error) {
+        mhp3rd::seam::fail(error.what());
+    }
+}
+
+void seam_packet_filed(std::uint32_t packet) {
+    psprecomp::AllegrexContext filing = mhp3rd::seam::context();
+    filing.gpr[5] = packet;
+    filing.gpr[31] = mhp3rd::seam::seam().current->ra;
+    mhp3rd::gpu::hud::file_packet(*mhp3rd::seam::seam().runtime, filing);
 }
 
 void seam_write(std::uint32_t address, const std::uint8_t *in, std::uint32_t size) {

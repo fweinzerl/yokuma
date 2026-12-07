@@ -1297,11 +1297,13 @@ std::uint32_t GeState::execute(const GuestMemory &memory, std::uint32_t pc, std:
         identity(texture_matrix_);
     }
 
+    static const bool hash = std::getenv("MHP3RD_TRACE_GE_HASH") != nullptr;
     for (std::uint32_t steps = 0; steps < 2'000'000u; ++steps) {
         if (stall != 0u && pc == stall) return pc;
         if (!memory.contains(pc, 4u)) return pc;
         const std::uint32_t word = memory.load32(pc);
         const std::uint32_t command = word >> 24u;
+        if (hash && command != kJump && command != kBase) command_hash_ = (command_hash_ ^ word) * 0x100000001B3ull;
         const std::uint32_t data = word & 0x00FFFFFFu;
         // Where the camera came from: the display list the game built holds the
         // view matrix as commands, and that address is the one thing about the
@@ -1356,6 +1358,11 @@ std::uint32_t GeState::execute(const GuestMemory &memory, std::uint32_t pc, std:
         }
     }
     return pc;
+}
+
+std::uint32_t GeState::jump(const GuestMemory &memory, std::uint32_t pc) {
+    handle_command(memory, kBase, (pc >> 8u) & 0x00FF0000u);
+    return relative_address(pc) & 0x0FFFFFFCu;
 }
 
 } // namespace mhp3rd::gpu

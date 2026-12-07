@@ -82,6 +82,9 @@ void register_sysmem(HleRegistrar &hle);
 void register_io(HleRegistrar &hle, const std::filesystem::path &disc_image, const std::filesystem::path &memory_stick);
 void register_system(HleRegistrar &hle);
 void register_media(HleRegistrar &hle);
+// Runs parts of a display list on the GE as one list, for the native frame list: pairs of start and stall address
+// (0: up to END). `jumped`: each part is entered the way a BASE/JUMP pair enters it. Throws if a part ends elsewhere.
+void run_native_list(Runtime &rt, std::span<const std::uint32_t> runs, bool jumped);
 void register_atrac(HleRegistrar &hle);
 void register_mpeg(HleRegistrar &hle);
 void register_font(HleRegistrar &hle);

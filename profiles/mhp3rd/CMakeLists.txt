@@ -56,7 +56,7 @@ if(MHP3RD_GENERATED)
     # Hiding the HUD (host/gpu/game_hud.cpp) wraps the game's 2D functions the
     # same way, so their units are read from the corpus too, in one pass.
     set(MHP3RD_HUD_FUNCTIONS
-        08876874 088EA9B0 088EB07C 088EBF0C 088EC060 088EC0F8 088EC1F0 088EC2EC 088EC3E0
+        088EA9B0 088EB07C 088EBF0C 088EC060 088EC0F8 088EC1F0 088EC2EC 088EC3E0
         088EC63C 088ECB74 088ECC38 088ECCE4 088ECD9C 088ECE58)
     list(JOIN MHP3RD_HUD_FUNCTIONS "|" hud_pattern)
     set(hud_lines "")

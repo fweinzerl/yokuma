@@ -7,6 +7,7 @@
 
 namespace psprecomp {
 class Runtime;
+struct AllegrexContext;
 }
 
 // Hiding the game's HUD (issue #184): the health and stamina bars, the clock,
@@ -52,6 +53,10 @@ namespace mhp3rd::gpu::hud {
 // Called at every flip, where guest functions may be wrapped: puts the
 // wrappers in place for layout editing, hiding the HUD or MHP3RD_TRACE_HUD.
 void frame(psprecomp::Runtime &runtime, std::uint64_t presented_frames);
+
+// The native frame list files a packet (host/seam): ctx as at a call of 0x08876874, whose return address and stack
+// tell whose packet it is.
+void file_packet(psprecomp::Runtime &runtime, const psprecomp::AllegrexContext &ctx);
 
 // The player's switch (the Hide HUD bind and the menu).
 void set_hidden(bool hidden);

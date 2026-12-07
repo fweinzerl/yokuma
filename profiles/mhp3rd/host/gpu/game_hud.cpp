@@ -50,10 +50,6 @@ psprecomp::Runtime::RecompiledFunction compiled(std::uint32_t address) {
     return nullptr;
 }
 
-// Files a packet into the display list's ordering table: a0 the list object,
-// a1 the packet, a2 its length in words, a3 the bucket.
-constexpr std::uint32_t kFilePacket = 0x08876874u;
-
 // The text functions the rest of the game calls: every function that can
 // reach the four that add to a text queue (0x088E8C4C, 0x088EBF0C,
 // 0x088EC3E0, 0x088EC51C) and is called from outside the text code.
@@ -77,10 +73,10 @@ constexpr std::array<std::uint32_t, 13> kTextFunctions = {
 // layer's icon list can be told to belong to that entry.
 constexpr std::uint32_t kCharacterDrawn = 0x088EA9B0u;
 constexpr std::uint32_t kCharacterDrawnFromQueue = 0x088EE2CCu; // its ra there
-constexpr std::size_t kWrapped = 2u + kTextFunctions.size();
+constexpr std::size_t kWrapped = 1u + kTextFunctions.size();
 
 constexpr std::uint32_t wrapped_address(std::size_t index) {
-    return index == 0u ? kFilePacket : index == 1u ? kCharacterDrawn : kTextFunctions[index - 2u];
+    return index == 0u ? kCharacterDrawn : kTextFunctions[index - 1u];
 }
 
 // The functions everything of the HUD is drawn from. The quest's is overlay
@@ -369,8 +365,6 @@ void on_text_call(std::size_t which, psprecomp::Runtime &runtime, const psprecom
 
 template <std::size_t I> void wrapper(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     if constexpr (I == 0u)
-        on_file_packet(runtime, ctx);
-    else if constexpr (I == 1u)
         on_character_drawn(runtime, ctx);
     else
         on_text_call(I, runtime, ctx);
@@ -485,6 +479,11 @@ bool active() {
 bool available() {
     const State &s = state();
     return !s.checked || s.available;
+}
+
+void file_packet(psprecomp::Runtime &runtime, const psprecomp::AllegrexContext &ctx) {
+    const State &s = state();
+    if (s.installed && s.available) on_file_packet(runtime, ctx);
 }
 
 double note_seconds_left() {

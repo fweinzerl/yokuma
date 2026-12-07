@@ -189,6 +189,16 @@ pub extern "C" fn seam_call_original() -> u64 {
 }
 
 #[no_mangle]
+pub extern "C" fn seam_ge_run(_runs: *const u32, _count: u32, _jumped: bool) {
+    fail("the native code draws on the GE, which the bench does not have")
+}
+
+#[no_mangle]
+pub extern "C" fn seam_packet_filed(_packet: u32) {
+    fail("the native code files a GE packet, which the bench does not follow")
+}
+
+#[no_mangle]
 pub extern "C" fn seam_read(address: u32, out: *mut u8, size: u32) {
     let out = unsafe { std::slice::from_raw_parts_mut(out, size as usize) };
     if let Err(a) = shared().memory.read(address, out) {

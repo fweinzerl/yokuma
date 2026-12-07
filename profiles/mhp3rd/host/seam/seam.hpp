@@ -33,4 +33,9 @@ std::uint64_t seam_call(std::uint32_t address, const std::uint32_t *args, std::u
 std::uint64_t seam_call_original();
 void seam_read(std::uint32_t address, std::uint8_t *out, std::uint32_t size);
 void seam_write(std::uint32_t address, const std::uint8_t *in, std::uint32_t size);
+// Runs `count` pairs of start and stall address (0: up to END) on the GE as one display list; `jumped`: each is
+// entered the way a BASE/JUMP pair enters it.
+void seam_ge_run(const std::uint32_t *runs, std::uint32_t count, bool jumped);
+// The entry files the GE packet at `packet` (its length in a2): the HUD tells from the guest stack whose it is.
+void seam_packet_filed(std::uint32_t packet);
 }
