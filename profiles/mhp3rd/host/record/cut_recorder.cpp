@@ -22,7 +22,7 @@
 // The cut's own accesses come from its code recompiled for recording (make trace), loaded from bin/cuts/NAME.so.
 #include "record/cut_recorder.hpp"
 #include "record/traced_memory.hpp"
-#include "seam/cut.hpp"
+#include "record/cut.hpp"
 
 #include "app_paths.hpp"
 #include "kernel/kernel.hpp"
@@ -58,8 +58,6 @@ constexpr greg_t kTrapFlag = 0x100;
 // accesses kept between two dispatches; one guest function touching the data more often fails the recording
 constexpr std::size_t kAccesses = 1u << 18;
 
-using seam::Range;
-using seam::in;
 
 enum class Kind { Entry, Tail, Call };
 
@@ -89,8 +87,8 @@ struct Recorder {
     std::unordered_map<std::uint32_t, std::string> imports;
     // per import stub, pointer and size registers of the memory it reads for the cut
     std::unordered_map<std::uint32_t, std::vector<std::pair<int, int>>> reads;
-    // per address read for the cut, the hash of the content last written
-    std::unordered_map<std::uint32_t, std::size_t> read_hashes;
+    // per start of memory recorded for the cut and still unchanged in the bench by a later event: end and content hash
+    std::map<std::uint32_t, std::pair<std::uint32_t, std::size_t>> recorded;
     std::unordered_map<std::int32_t, std::vector<Frame>> stacks;
     std::unordered_map<std::int32_t, std::uint32_t> slots;
     std::ofstream events, pcm;
@@ -230,6 +228,11 @@ void follow(std::int32_t thread) {
     set_open(!stack.empty() && stack.back().kind == Kind::Entry);
 }
 
+// An event puts bytes at [at, at + size) into the bench's memory: earlier recordings overlapping it no longer hold there.
+void overwritten(std::uint32_t at, std::uint32_t size) {
+    std::erase_if(rec().recorded, [&](const auto &r) { return r.first < at + size && at < r.second.first; });
+}
+
 void memory(std::ostringstream &line, const std::vector<std::pair<int, std::uint32_t>> &pointers,
     const psprecomp::AllegrexContext &ctx) {
     const bool was = rec().open;
@@ -238,6 +241,7 @@ void memory(std::ostringstream &line, const std::vector<std::pair<int, std::uint
     bool first = true;
     for (const auto &[reg, size] : pointers) {
         line << (first ? "" : ", ") << "\"a" << reg - 4 << "\": " << bytes(ctx.gpr[reg], size);
+        overwritten(ctx.gpr[reg], size);
         first = false;
     }
     line << "}";
@@ -351,9 +355,12 @@ bool pre_import(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
             const std::uint32_t at = ctx.gpr[pointer];
             const std::string content = bytes(at, ctx.gpr[size]);
             const std::size_t hash = std::hash<std::string>{}(content);
-            if (const auto known = rec().read_hashes.find(at); known != rec().read_hashes.end() && known->second == hash)
+            const std::uint32_t until = at + ctx.gpr[size];
+            if (const auto known = rec().recorded.find(at);
+                known != rec().recorded.end() && known->second == std::pair{until, hash})
                 continue;
-            rec().read_hashes[at] = hash;
+            overwritten(at, ctx.gpr[size]);
+            rec().recorded[at] = {until, hash};
             auto line = begin("memory", thread);
             line << ", \"addr\": " << hex(at) << ", \"bytes\": " << content;
             end(line);
@@ -409,7 +416,7 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
     if (dir == nullptr) throw psprecomp::Error("cut recorder: MHP3RD_RECORD_CUT needs MHP3RD_RECORD_DIR");
     if (std::getenv("PSPRECOMP_NO_CHAIN") == nullptr)
         throw psprecomp::Error("cut recorder: needs PSPRECOMP_NO_CHAIN=1, or calls bypass dispatch");
-    const seam::Cut cut = seam::load_cut(cut_path);
+    const Cut cut = load_cut(cut_path);
     Recorder &r = rec();
     r.runtime = &runtime;
     r.code = cut.code;
@@ -432,6 +439,11 @@ void install_cut_recorder(psprecomp::Runtime &runtime, const std::vector<pspreco
     r.events.open(base + "/events.jsonl");
     r.pcm.open(base + "/audio.pcm", std::ios::binary);
     if (!r.events || !r.pcm) throw psprecomp::Error("cut recorder: cannot write into " + base);
+    for (const Range &c : cut.constants) {
+        auto line = begin("memory", psprecomp::runtime_thread_uid());
+        line << ", \"addr\": " << hex(c.start) << ", \"bytes\": " << bytes(c.start, c.end - c.start);
+        end(line);
+    }
 
     load_traced(runtime, cut.name);
     for (std::uint32_t d = 0; d < kThreads * kDepth; ++d)

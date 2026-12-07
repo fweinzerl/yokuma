@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace mhp3rd::seam {
+namespace mhp3rd::record {
 
 struct Range {
     std::uint32_t start, end;
@@ -16,6 +16,8 @@ struct Range {
 struct Cut {
     std::string name;
     std::vector<Range> code, data;
+    // read-only game data the native code reads; the recorder writes it into the recording once
+    std::vector<Range> constants;
     // per entry, argument register and the bytes it points at
     std::map<std::uint32_t, std::vector<std::pair<int, std::uint32_t>>> entries;
     // per call target outside the cut, argument register and the bytes it points at
@@ -34,4 +36,4 @@ inline bool in(const std::vector<Range> &ranges, std::uint32_t address) {
     return false;
 }
 
-} // namespace mhp3rd::seam
+} // namespace mhp3rd::record

@@ -169,7 +169,6 @@ set(MHP3RD_HOST_SOURCES
     host/movie/avc_decoder.cpp
     host/movie/psmf_demuxer.cpp
     host/audio/audio_sink.cpp
-    host/audio/sas_core.cpp
     host/camera_probe.cpp
     host/camera/camera_input.cpp
     host/camera/game_aspect.cpp
@@ -229,7 +228,7 @@ set(MHP3RD_HOST_SOURCES
     host/game/damage_numbers.cpp
     host/game/damage_hook.cpp
     host/record/cut_recorder.cpp
-    host/seam/cut.cpp
+    host/record/cut.cpp
     host/seam/seam.cpp
     host/game/audio_settings.cpp
     host/game/guest_ram.cpp
@@ -973,7 +972,6 @@ add_executable(mhp3rd_media_tests
     tests/media_tests.cpp
     host/audio/atrac_decoder.cpp
     host/movie/avc_decoder.cpp
-    host/audio/sas_core.cpp
     host/movie/psmf_demuxer.cpp)
 target_include_directories(mhp3rd_media_tests PRIVATE "${MHP3RD_PROFILE_DIR}/host")
 target_link_libraries(mhp3rd_media_tests PRIVATE psprecomp_core)

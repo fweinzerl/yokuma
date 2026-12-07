@@ -1149,6 +1149,8 @@ std::string branch_condition(const psprecomp::DecodedInstruction &d) {
 std::string g_symbol_prefix = "recomp";
 // Profile-selected leaves must remain interceptable inside a generated unit.
 std::set<std::uint32_t> g_dispatch_targets;
+// [start, end) of code the profile replaced with native code, left out of the corpus
+std::vector<std::pair<std::uint32_t, std::uint32_t>> g_replaced;
 
 std::string generated_unit_cpp_name(std::uint32_t unit) {
     std::ostringstream name;
@@ -1856,6 +1858,11 @@ int generate_auto(const std::filesystem::path &elf_path, const std::filesystem::
     for (const auto &range : program.executable_ranges) {
         for (std::uint32_t pc = range.start; pc + 4u <= range.end; pc += 4u) emitted_pcs.insert(pc);
     }
+    for (const auto &[start, end] : g_replaced) {
+        const auto first = emitted_pcs.lower_bound(start), last = emitted_pcs.lower_bound(end);
+        if (first == last) throw psprecomp::Error("replaced range " + psprecomp::hex32(start) + "-" + psprecomp::hex32(end) + " holds no code");
+        emitted_pcs.erase(first, last);
+    }
     const std::set<std::uint32_t> &global_entries = emitted_pcs;
 
     struct Unit {
@@ -2060,6 +2067,13 @@ int main(int argc, char **argv) {
                     g_dispatch_targets.insert(static_cast<std::uint32_t>(value));
                     continue;
                 }
+                if (option == "--replaced") {
+                    const std::string text = i + 1 < argc ? argv[++i] : "";
+                    const std::size_t dash = text.find('-');
+                    if (dash == std::string::npos) throw psprecomp::Error("--replaced needs START-END in hex");
+                    g_replaced.emplace_back(parse_hex(text.substr(0, dash)), parse_hex(text.substr(dash + 1)));
+                    continue;
+                }
                 positional.emplace_back(option);
             }
             const std::uint32_t load_base = !positional.empty()
@@ -2069,7 +2083,7 @@ int main(int argc, char **argv) {
                 positional.size() > 1u ? static_cast<std::uint32_t>(std::stoul(positional[1], nullptr, 0)) : 0x4000u;
             if (positional.size() > 2u) {
                 std::cerr << "Usage: psp_recomp <ELF> --auto <generated_dir> [load_base_hex] [unit_span_bytes]"
-                          << " [--prefix <symbol_prefix>] [--dispatch-target <hex_address>]\n";
+                          << " [--prefix <symbol_prefix>] [--dispatch-target <hex_address>] [--replaced <start-end>]...\n";
                 return 2;
             }
             if (unit_span == 0u || (unit_span & 3u) != 0u)
@@ -2080,7 +2094,7 @@ int main(int argc, char **argv) {
         std::cerr << "Usage:\n"
                   << "  psp_recomp <ELF> <functions.csv> <generated_manifest.cpp>\n"
                   << "  psp_recomp <ELF> --auto <generated_dir> [load_base_hex] [unit_span_bytes]"
-                  << " [--prefix <symbol_prefix>] [--dispatch-target <hex_address>]\n";
+                  << " [--prefix <symbol_prefix>] [--dispatch-target <hex_address>] [--replaced <start-end>]...\n";
         return 2;
     } catch (const std::exception &e) {
         std::cerr << "psp_recomp error: " << e.what() << "\n";

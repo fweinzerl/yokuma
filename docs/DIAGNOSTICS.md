@@ -59,7 +59,6 @@ Variables for tracing, testing and measuring. None of them is needed to play.
 | `MHP3RD_ORIGINAL_TEXT_WIDTH=1` | Restore original full-width Cyrillic classification for layout comparisons |
 | `MHP3RD_TRACE_FONT=1` | Character classes and callers, plus every `sceLibFont` call with its arguments: the font the game asks for, the font info and character metrics returned, and each glyph image's buffer and 26.6 position, with the caller's return address |
 | `MHP3RD_TRACE_MPEG=1` | Every `sceMpeg` and `sceJpegCsc` call, and each call the ring buffer makes to the game's read callback |
-| `MHP3RD_SAS_NO_ENV=1` | Hold every SAS voice at full envelope, to separate an envelope bug from a decoding one |
 | `MHP3RD_TRACE_PAD=1` | Log the pad state whenever it changes (`[pad]`), and each chord pressed, waiting, tapped and let go, with when its last input went down (`[chord] <ms> pad pressed Pad LB + Pad West (last input down 0 ms before)`) |
 | `MHP3RD_TRACE_PAD_READS=1` | Log every read the game makes of the pad, with the emulated time and the buttons (`[pad-read]`); the game reads it once a frame |
 | `MHP3RD_TRACE_OSK=1` | Every keyboard utility call with the status it returns, and the words of the parameter block, its first field and the strings they point to |
@@ -83,7 +82,6 @@ A scenario is a save, the controller reads and the camera per flip. `make record
 | `MHP3RD_INSTANT_CPU=1` | Guest code costs no emulated time; the clock moves only while the game waits, so frame counts do not depend on which code runs |
 | `MHP3RD_RTC_US=N` | Start the guest's wall clock at N microseconds since 1970 |
 | `MHP3RD_RECORD_CUT=file`, `MHP3RD_RECORD_DIR=dir` | Record every crossing of a cut's interface (`profiles/mhp3rd/cuts/`) into `dir/events.jsonl` and the audio output into `dir/audio.pcm`; the format is described at the top of `host/record/cut_recorder.cpp`. Needs `PSPRECOMP_NO_CHAIN=1`. Calls within one generated unit bypass dispatch, so an entry called from there shows up only as a `stray`, and the recording fails at its end: the cut description misses that entry. Accesses to the cut's data from outside it are caught by closing its pages (x86-64 Linux), which makes the run about three times slower. The cut's own accesses outside its data and stack frames come from its code recompiled for recording: build it with `make trace CUT=name` |
-| `MHP3RD_NATIVE_CUT=file` | Run the native code (`profiles/mhp3rd/native`) at every entry of the cut `file` describes, each call on a fiber of its own (`host/seam/seam.cpp`) |
 | `MHP3RD_TRACE_SEAM=1` | Print every entry into native code and every use of the seam: calls into the original code, memory reads and writes |
 
 ## Performance statistics

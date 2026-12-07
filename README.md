@@ -12,7 +12,7 @@ Compatibility with mods, other platforms or PSP hardware is not a goal. Features
 
 ## Status
 
-Early. The game runs as it does in Yakumo, from recompiled original code; the native replacement has not started yet. Only Linux is used and tested.
+Early. The game runs as it does in Yakumo, from recompiled original code; the native replacement has started with a first test. Only Linux is used and tested.
 
 ## Requirements
 

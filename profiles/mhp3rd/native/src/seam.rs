@@ -5,6 +5,8 @@
 
 extern "C" {
     fn seam_arg(i: u32) -> u32;
+    fn seam_caller() -> u32;
+    fn seam_vblank() -> u64;
     fn seam_set_return(v0: u32, v1: u32);
     fn seam_call(address: u32, args: *const u32, count: u32) -> u64;
     fn seam_call_original() -> u64;
@@ -17,16 +19,26 @@ pub fn arg(i: u32) -> u32 {
     unsafe { seam_arg(i) }
 }
 
+/// Return address of the entry's caller.
+pub fn caller() -> u32 {
+    unsafe { seam_caller() }
+}
+
+/// Vertical blanks since start, to place a report in time.
+pub fn vblank() -> u64 {
+    unsafe { seam_vblank() }
+}
+
 pub fn set_return(v0: u32, v1: u32) {
     unsafe { seam_set_return(v0, v1) }
 }
 
-/// Calls the original code at `address`; returns (v0, v1).
+/// Calls the game code at `address`; returns (v0, v1).
 pub fn call(address: u32, args: &[u32]) -> (u32, u32) {
     split(unsafe { seam_call(address, args.as_ptr(), args.len() as u32) })
 }
 
-/// Runs the entry's original code with the entry's own arguments; returns (v0, v1).
+/// Runs the game's own code of the entry with its arguments; returns (v0, v1).
 pub fn call_original() -> (u32, u32) {
     split(unsafe { seam_call_original() })
 }

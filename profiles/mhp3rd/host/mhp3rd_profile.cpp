@@ -98,7 +98,7 @@ void install_profile(Runtime &runtime, const psprecomp::Elf32Image &elf, const P
         ++stubbed;
     }
     record::install_cut_recorder(runtime, imports);
-    seam::install_native_cut(runtime);
+    seam::install_native_code(runtime);
     std::cout << "HLE imports: " << imports.size() << " total, " << hle.count() << " implemented, " << stubbed
               << " logging stubs" << (strict ? " (strict mode)" : "") << "\n";
 

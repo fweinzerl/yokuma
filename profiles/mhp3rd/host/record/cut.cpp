@@ -1,4 +1,4 @@
-#include "seam/cut.hpp"
+#include "record/cut.hpp"
 
 #include "psprecomp/common.hpp"
 
@@ -7,7 +7,7 @@
 #include <sstream>
 #include <variant>
 
-namespace mhp3rd::seam {
+namespace mhp3rd::record {
 namespace {
 
 // The few JSON shapes a cut description uses: objects, arrays, strings, integers.
@@ -108,6 +108,7 @@ Cut load_cut(const std::string &path) {
     cut.name = json.at("name").str();
     cut.code = ranges(json.at("code"));
     cut.data = ranges(json.at("data"));
+    cut.constants = ranges(json.at("constants"));
     for (const Json &range : json.at("code").array())
         cut.code_text += (cut.code_text.empty() ? "" : ",") + range.array().at(0).str() + "-" + range.array().at(1).str();
     const auto pointers = [](const Json &list, auto &out) {
@@ -124,4 +125,4 @@ Cut load_cut(const std::string &path) {
     return cut;
 }
 
-} // namespace mhp3rd::seam
+} // namespace mhp3rd::record

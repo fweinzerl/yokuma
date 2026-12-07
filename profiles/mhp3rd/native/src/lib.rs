@@ -3,23 +3,17 @@
 mod seam;
 mod sound_driver;
 
-use std::ffi::{c_char, CStr};
-
-/// The entries the native code of `cut` implements; none for an unknown cut.
+/// The entries the native code implements.
 #[no_mangle]
-pub extern "C" fn native_entries(cut: *const c_char, entries: *mut *const u32) -> usize {
-    let list: &[u32] = match unsafe { CStr::from_ptr(cut) }.to_bytes() {
-        b"sound_driver" => sound_driver::ENTRIES,
-        _ => &[],
-    };
-    unsafe { *entries = list.as_ptr() };
-    list.len()
+pub extern "C" fn native_entries(entries: *mut *const u32) -> usize {
+    unsafe { *entries = sound_driver::game::ENTRIES.as_ptr() };
+    sound_driver::game::ENTRIES.len()
 }
 
 #[no_mangle]
 pub extern "C" fn native_enter(entry: u32) {
-    if sound_driver::ENTRIES.contains(&entry) {
-        return sound_driver::enter(entry);
+    if sound_driver::game::ENTRIES.contains(&entry) {
+        return sound_driver::game::enter(entry);
     }
     panic!("no native code for entry {entry:08x}");
 }

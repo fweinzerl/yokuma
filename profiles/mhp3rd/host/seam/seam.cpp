@@ -6,13 +6,11 @@
 
 #include "kernel/kernel.hpp"
 #include "psprecomp/common.hpp"
-#include "seam/cut.hpp"
 
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <memory>
-#include <optional>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -21,7 +19,7 @@
 
 extern "C" {
 // The native code (profiles/mhp3rd/native/src/lib.rs).
-std::size_t native_entries(const char *cut, const std::uint32_t **entries);
+std::size_t native_entries(const std::uint32_t **entries);
 void native_enter(std::uint32_t entry);
 }
 
@@ -39,7 +37,7 @@ struct Fiber {
 };
 
 struct Seam {
-    std::optional<Cut> cut;
+    std::set<std::uint32_t> entries;
     bool loaded{}, trace{};
     std::unordered_map<std::uint32_t, psprecomp::RegisteredFunction> originals;
     std::vector<std::unique_ptr<Fiber>> fibers;
@@ -56,7 +54,9 @@ Seam &seam() {
     static Seam s;
     if (!s.loaded) {
         s.loaded = true;
-        if (const char *path = std::getenv("MHP3RD_NATIVE_CUT")) s.cut = load_cut(path);
+        const std::uint32_t *list = nullptr;
+        const std::size_t count = native_entries(&list);
+        s.entries.insert(list, list + count);
         s.trace = std::getenv("MHP3RD_TRACE_SEAM") != nullptr;
     }
     return s;
@@ -156,25 +156,14 @@ std::uint8_t *guest(std::uint32_t address, std::uint32_t size) {
 void observe_registration(
     psprecomp::Runtime &, std::uint32_t address, psprecomp::RegisteredFunction function, std::string_view) {
     Seam &s = seam();
-    if (s.cut && s.cut->entries.contains(address)) s.originals[address] = function;
+    if (s.entries.contains(address)) s.originals[address] = function;
 }
 
-void install_native_cut(psprecomp::Runtime &runtime) {
+void install_native_code(psprecomp::Runtime &runtime) {
     Seam &s = seam();
-    if (!s.cut) return;
-    const std::uint32_t *list = nullptr;
-    const std::size_t count = native_entries(s.cut->name.c_str(), &list);
-    std::set<std::uint32_t> native(list, list + count), described;
-    for (const auto &[entry, pointers] : s.cut->entries) described.insert(entry);
-    if (native != described)
-        throw psprecomp::Error("seam: the native code of cut " + s.cut->name + " has other entries than its description");
-    for (const std::uint32_t entry : described) {
-        if (!s.originals.contains(entry))
-            throw psprecomp::Error("seam: no recompiled function at entry " + psprecomp::hex32(entry));
-        runtime.register_function(entry, &enter, "seam_enter");
-    }
+    for (const std::uint32_t entry : s.entries) runtime.register_function(entry, &enter, "seam_enter");
     runtime.register_function(kSeamReturnStub, &resume, "seam_return");
-    std::cout << "[seam] cut " << s.cut->name << ": " << described.size() << " entries run native code\n";
+    std::cout << "[seam] " << s.entries.size() << " entries run native code\n";
 }
 
 } // namespace mhp3rd::seam
@@ -186,6 +175,15 @@ extern "C" {
 std::uint32_t seam_arg(std::uint32_t i) {
     if (i >= 8u) mhp3rd::seam::fail("argument " + std::to_string(i) + " beyond t3");
     return context().gpr[4u + i];
+}
+
+std::uint32_t seam_caller() {
+    context();
+    return mhp3rd::seam::seam().current->ra;
+}
+
+std::uint64_t seam_vblank() {
+    return mhp3rd::kernel().vblank_count();
 }
 
 void seam_set_return(std::uint32_t v0, std::uint32_t v1) {
@@ -205,6 +203,8 @@ std::uint64_t seam_call(std::uint32_t address, const std::uint32_t *args, std::u
 std::uint64_t seam_call_original() {
     context();
     const std::uint32_t entry = mhp3rd::seam::seam().current->entry;
+    if (!mhp3rd::seam::seam().originals.contains(entry))
+        mhp3rd::seam::fail("the original code at " + psprecomp::hex32(entry) + " is replaced and not built");
     if (mhp3rd::seam::seam().trace) std::cout << "[seam] original " << psprecomp::hex32(entry) << "\n";
     return mhp3rd::seam::leave(entry, true);
 }

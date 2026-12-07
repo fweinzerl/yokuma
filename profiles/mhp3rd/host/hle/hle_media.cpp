@@ -1,4 +1,4 @@
-// sceDisplay, sceCtrl, sceGe_user, sceAudio and sceSasCore. These keep guest
+// sceDisplay, sceCtrl, sceGe_user and sceAudio. These keep guest
 // timing and callbacks behaving like hardware (vblank-paced input reads, GE
 // list completion callbacks, blocking audio output); the drawing and the
 // mixing themselves live under gpu/ and audio/.
@@ -18,7 +18,6 @@
 
 #include "audio/audio_sink.hpp"
 #include "audio/guest_pcm.hpp"
-#include "audio/sas_core.hpp"
 
 #include "psprecomp/common.hpp"
 
@@ -869,37 +868,6 @@ void audio_output(Runtime &rt, AllegrexContext &ctx) {
         kernel().finish(ctx, frames);
 }
 
-// __sceSasCore renders one grain into a guest buffer; the guest then hands that
-// buffer to a sceAudio channel itself, so nothing here reaches the sink.
-void sas_render(Runtime &rt, std::uint32_t core, std::uint32_t output, bool mix, std::uint32_t left_volume,
-    std::uint32_t right_volume) {
-    audio::SasCore &sas = audio::sas_core(core);
-    const std::size_t frames = sas.grain();
-    static std::vector<std::int16_t> staging;
-    staging.resize(frames * 2u);
-    sas.render(rt.memory(), staging.data(), frames);
-
-    std::uint8_t *destination = rt.memory().raw_pointer(output, frames * 4u);
-    if (destination == nullptr) {
-        log_once("sas-output", "[sas] output buffer is not a single mapped range; dropping the grain");
-        return;
-    }
-    for (std::size_t frame = 0; frame < frames; ++frame) {
-        for (std::size_t side = 0; side < 2u; ++side) {
-            const std::size_t index = frame * 2u + side;
-            std::int32_t value = staging[index];
-            if (mix) {
-                const std::uint32_t gain = side == 0u ? left_volume : right_volume;
-                value = (value * static_cast<std::int32_t>(std::min(gain, 0x1000u))) >> 12;
-                value += static_cast<std::int16_t>(destination[index * 2u] | (destination[index * 2u + 1u] << 8));
-                value = std::clamp(value, -32768, 32767);
-            }
-            destination[index * 2u] = static_cast<std::uint8_t>(value);
-            destination[index * 2u + 1u] = static_cast<std::uint8_t>(static_cast<std::uint32_t>(value) >> 8u);
-        }
-    }
-}
-
 void register_audio(HleRegistrar &hle) {
     audio::AudioSink::instance().initialize();
 
@@ -951,63 +919,6 @@ void register_audio(HleRegistrar &hle) {
     });
     hle.add("sceAudio", "sceAudioOutputPannedBlocking", audio_output);
     hle.try_add("sceAudio", "sceAudioOutputPanned", audio_output);
-
-    hle.add("sceSasCore", "__sceSasInit", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0)).init(arg(ctx, 1), arg(ctx, 2), arg(ctx, 3));
-        kernel().finish(ctx, 0u);
-    });
-    hle.add("sceSasCore", "__sceSasSetVoice", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0)).set_voice(arg(ctx, 1), arg(ctx, 2), arg(ctx, 3), arg(ctx, 4) != 0u);
-        kernel().finish(ctx, 0u);
-    });
-    hle.try_add("sceSasCore", "__sceSasSetVoicePCM", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0))
-            .set_voice_pcm(arg(ctx, 1), arg(ctx, 2), arg(ctx, 3), static_cast<std::int32_t>(arg(ctx, 4)));
-        kernel().finish(ctx, 0u);
-    });
-    hle.add("sceSasCore", "__sceSasSetPitch", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0)).set_pitch(arg(ctx, 1), arg(ctx, 2));
-        kernel().finish(ctx, 0u);
-    });
-    hle.add("sceSasCore", "__sceSasSetVolume", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0))
-            .set_volume(arg(ctx, 1), static_cast<std::int32_t>(arg(ctx, 2)), static_cast<std::int32_t>(arg(ctx, 3)));
-        kernel().finish(ctx, 0u);
-    });
-    hle.add("sceSasCore", "__sceSasSetSimpleADSR", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0)).set_simple_adsr(arg(ctx, 1), arg(ctx, 2), arg(ctx, 3));
-        kernel().finish(ctx, 0u);
-    });
-    hle.add("sceSasCore", "__sceSasSetKeyOn", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0)).key_on(arg(ctx, 1));
-        kernel().finish(ctx, 0u);
-    });
-    hle.add("sceSasCore", "__sceSasSetKeyOff", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0)).key_off(arg(ctx, 1));
-        kernel().finish(ctx, 0u);
-    });
-    hle.try_add("sceSasCore", "__sceSasSetPause", [](Runtime &, AllegrexContext &ctx) {
-        audio::sas_core(arg(ctx, 0)).set_pause(arg(ctx, 1), arg(ctx, 2) != 0u);
-        kernel().finish(ctx, 0u);
-    });
-    hle.try_add("sceSasCore", "__sceSasGetEnvelopeHeight", [](Runtime &, AllegrexContext &ctx) {
-        kernel().finish(ctx, static_cast<std::uint32_t>(audio::sas_core(arg(ctx, 0)).envelope_height(arg(ctx, 1))));
-    });
-    // Reverb is not modelled, so the sends are accepted and dropped.
-    for (const char *name : {"__sceSasRevType", "__sceSasRevParam", "__sceSasRevEVOL", "__sceSasRevVON"})
-        hle.add("sceSasCore", name, [](Runtime &, AllegrexContext &ctx) { kernel().finish(ctx, 0u); });
-    hle.add("sceSasCore", "__sceSasGetOutputmode",
-        [](Runtime &, AllegrexContext &ctx) { kernel().finish(ctx, audio::sas_core(arg(ctx, 0)).output_mode()); });
-    hle.add("sceSasCore", "__sceSasGetEndFlag",
-        [](Runtime &, AllegrexContext &ctx) { kernel().finish(ctx, audio::sas_core(arg(ctx, 0)).end_flag()); });
-    hle.add("sceSasCore", "__sceSasCore", [](Runtime &rt, AllegrexContext &ctx) {
-        sas_render(rt, arg(ctx, 0), arg(ctx, 1), false, 0u, 0u);
-        kernel().finish(ctx, 0u);
-    });
-    hle.try_add("sceSasCore", "__sceSasCoreWithMix", [](Runtime &rt, AllegrexContext &ctx) {
-        sas_render(rt, arg(ctx, 0), arg(ctx, 1), true, arg(ctx, 2), arg(ctx, 3));
-        kernel().finish(ctx, 0u);
-    });
 }
 
 } // namespace

@@ -242,29 +242,6 @@ void audio_display_contracts(Fixture &f) {
     for (unsigned channel = 0; channel < 8; ++channel)
         check(call("sceAudioChRelease", {channel}) == 0, "Audio release failed");
     check(call("sceAudioOutputPannedBlocking", {8, 0, 0, 0}) == 0x80260002u, "Unknown audio channel output accepted");
-    constexpr auto core = 0x1234u;
-    const auto sas = [&](const char *name, std::initializer_list<std::uint32_t> args = {}) {
-        return f.call("sceSasCore", name, args);
-    };
-    check(sas("__sceSasInit", {core, 16, 1, 0, 44100}) == 0 && sas("__sceSasGetOutputmode", {core}) == 0,
-        "SAS initialization output mode changed");
-    memory.store8(f.data, 0u);
-    memory.store8(f.data + 1u, 3u);
-    for (unsigned byte = 2; byte < 16; ++byte) memory.store8(f.data + byte, 0x11u);
-    check(sas("__sceSasSetVoice", {core, 0, f.data, 16, 1}) == 0 && sas("__sceSasSetPitch", {core, 0, 0x1000}) == 0 &&
-            sas("__sceSasSetVolume", {core, 0, 0x1000, 0x1000, 0, 0}) == 0 && sas("__sceSasSetKeyOn", {core, 0}) == 0,
-        "SAS PCM setup failed");
-    check((sas("__sceSasGetEndFlag", {core}) & 1u) == 0 && sas("__sceSasCore", {core, f.output}) == 0 &&
-            memory.load16(f.output) > 990,
-        "SAS HLE must write mixed PCM into guest output");
-    check(sas("__sceSasCore", {core, 0xFFFFFFFFu}) == 0, "Unavailable SAS destination must safely drop grain");
-    check(sas("__sceSasSetKeyOff", {core, 0}) == 0 && (sas("__sceSasGetEndFlag", {core}) & 1u), "SAS key off failed");
-    memory.store8(f.data, 0);
-    memory.store8(f.data + 1, 7);
-    check(sas("__sceSasSetVoice", {core, 0, f.data, 16, 0}) == 0 && sas("__sceSasSetSimpleADSR", {core, 0, 0, 0}) == 0,
-        "SAS VAG/ADSR imports failed");
-    for (const char *name : {"__sceSasRevType", "__sceSasRevParam", "__sceSasRevEVOL", "__sceSasRevVON"})
-        check(sas(name, {core, 0, 0}) == 0, "Unmodeled reverb sends must succeed");
 }
 
 void mpeg_contracts(Fixture &f) {

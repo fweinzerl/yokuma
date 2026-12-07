@@ -12,8 +12,10 @@
 //! write outside the cut's data. Calls the cut description lists as helpers and firmware calls outside its interface
 //! are left to the native code. Memory neither the cut's data nor seen in the recording cannot be read.
 mod json;
+mod similar;
 
 use json::Json;
+use similar::Similar;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Lines};
@@ -159,6 +161,16 @@ pub extern "C" fn seam_arg(i: u32) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn seam_caller() -> u32 {
+    fail("the native code asks for its caller, which the recording does not hold")
+}
+
+#[no_mangle]
+pub extern "C" fn seam_vblank() -> u64 {
+    fail("the native code asks for the vblank count, which the recording does not hold")
+}
+
+#[no_mangle]
 pub extern "C" fn seam_set_return(v0: u32, v1: u32) {
     link(|l| l.result = Some((v0, v1)));
 }
@@ -231,6 +243,10 @@ struct Bench {
     helpers: HashSet<u32>,
     imports: HashSet<String>,
     returns: HashSet<u32>,
+    // writes of the original whose value nobody reads later, which the native code may leave out
+    ignored_writes: Vec<(u32, u32)>,
+    // per call target and pointer register whose memory is audio: compared by how it sounds, at the end
+    similar: HashMap<(u32, String), Similar>,
     entries: u64,
     calls: u64,
     writes: u64,
@@ -301,6 +317,19 @@ impl Bench {
                 other => fail(&format!("{other} of thread {id} outside a segment of it")),
             }
         }
+        for ((target, reg), similar) in &self.similar {
+            let what = format!("{target:08x}: {reg}");
+            match similar.check() {
+                Ok(w) => println!(
+                    "bench: {what}: {} blocks sound alike; worst block {}: {:.2} dB loudness, {:.2} dB in a band, {:.2} dB in the treble",
+                    similar.blocks(), w.block, w.deviation[0], w.deviation[1], w.deviation[2]
+                ),
+                Err(w) => fail(&format!(
+                    "{what}: block {} sounds different at every allowed offset: at best {:.2} dB loudness, {:.2} dB in a band, {:.2} dB in the treble",
+                    w.block, w.deviation[0], w.deviation[1], w.deviation[2]
+                )),
+            }
+        }
         println!(
             "bench: recording passed: {} entries, {} calls and firmware calls, {} bytes written outside the cut's data",
             self.entries, self.calls, self.writes
@@ -361,6 +390,9 @@ impl Bench {
                     let value = e.at("value").hex().to_le_bytes();
                     for k in 0..size {
                         let a = addr.wrapping_add(k as u32);
+                        if e.at("write").bool() && self.ignored_writes.iter().any(|&(lo, hi)| a >= lo && a < hi) {
+                            continue;
+                        }
                         if e.at("write").bool() {
                             wrote.insert(a);
                             expected.insert(a, value[k]);
@@ -398,7 +430,10 @@ impl Bench {
                     for (reg, bytes) in mem.obj() {
                         let Some(want) = bytes.bytes() else { continue };
                         let at = got.get(register(reg)).copied().unwrap_or_else(|| fail(&format!("{name}: no {reg}")));
-                        compare(&format!("{name}: {reg}"), at, &want);
+                        match self.similar.get_mut(&(want_target, reg.to_string())) {
+                            Some(similar) => similar.push(&want, &shared().memory.get(at, want.len())),
+                            None => compare(&format!("{name}: {reg}"), at, &want),
+                        }
                         covered.push((at, at.wrapping_add(want.len() as u32)));
                     }
                 }
@@ -451,10 +486,18 @@ fn memory(e: &Json) {
 
 fn compare(what: &str, at: u32, want: &[u8]) {
     let got = shared().memory.get(at, want.len());
-    if let Some(k) = (0..want.len()).find(|&k| got[k] != want[k]) {
+    let differing: Vec<usize> = (0..want.len()).filter(|&k| got[k] != want[k]).collect();
+    if let Some(&first) = differing.first() {
+        let shown: Vec<String> = differing
+            .iter()
+            .take(8)
+            .map(|&k| format!("{k}: {} / {}", want[k], got[k]))
+            .collect();
         fail(&format!(
-            "{what} at {at:08x}: first difference at byte {k}, the original {:02x}, the native code {:02x}",
-            want[k], got[k]
+            "{what} at {at:08x}: {} of {} bytes differ, first at byte {first}; original / native per byte: {}",
+            differing.len(),
+            want.len(),
+            shown.join(", ")
         ));
     }
 }
@@ -493,6 +536,20 @@ fn main() {
         helpers: cut.at("helpers").arr().iter().map(Json::hex).collect(),
         imports: cut.at("imports").arr().iter().map(|n| n.str().to_string()).collect(),
         returns: cut.at("returns").arr().iter().map(Json::hex).collect(),
+        ignored_writes: cut.at("ignored_writes").arr().iter().map(|r| (r.arr()[0].hex(), r.arr()[1].hex())).collect(),
+        similar: cut
+            .at("similar")
+            .obj()
+            .iter()
+            .flat_map(|(target, regs)| {
+                let target = u32::from_str_radix(target, 16).unwrap_or_else(|e| fail(&format!("similar: {target}: {e}")));
+                regs.obj().iter().map(move |(reg, s)| {
+                    let limit = |key| s.at(key).num() as f64;
+                    let similar = Similar::new(s.at("lag").num() as usize, [limit("loudness_db"), limit("band_db"), limit("treble_db")]);
+                    ((target, reg.to_string()), similar)
+                })
+            })
+            .collect(),
         entries: 0,
         calls: 0,
         writes: 0,
