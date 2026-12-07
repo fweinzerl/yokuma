@@ -292,7 +292,7 @@ target_include_directories(yokuma PRIVATE
 target_link_libraries(yokuma PRIVATE psprecomp_core mhp3rd_native ${CMAKE_DL_LIBS})
 if(WIN32)
     # The ad hoc client's and server's sockets, and the list of interfaces;
-    # CommandLineToArgvW for the arguments as UTF-8.
+    # ShellExecuteW, which imgui opens links with.
     target_link_libraries(yokuma PRIVATE ws2_32 iphlpapi shell32)
 endif()
 find_package(Threads REQUIRED)
@@ -750,9 +750,6 @@ target_include_directories(mhp3rd_path_tests PRIVATE
     "${MHP3RD_PROFILE_DIR}/host/gpu"
     "${MHP3RD_PROFILE_DIR}/third_party")
 target_link_libraries(mhp3rd_path_tests PRIVATE psprecomp_core Threads::Threads)
-if(WIN32)
-    target_link_libraries(mhp3rd_path_tests PRIVATE shell32)
-endif()
 set_target_properties(mhp3rd_path_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_path_tests COMMAND mhp3rd_path_tests)

@@ -12,7 +12,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#include <shellapi.h>
 #endif
 
 namespace mhp3rd {
@@ -59,19 +58,6 @@ std::optional<std::string> environment_utf8(const char *name) {
     return narrow(value);
 }
 
-std::vector<std::string> utf8_arguments(int argc, char **argv) {
-    int count = 0;
-    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &count);
-    std::vector<std::string> arguments;
-    if (wide != nullptr) {
-        for (int i = 0; i < count; ++i) arguments.push_back(narrow(wide[i]));
-        LocalFree(wide);
-        return arguments;
-    }
-    for (int i = 0; i < argc; ++i) arguments.emplace_back(argv[i]);
-    return arguments;
-}
-
 void use_utf8_console() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
@@ -89,10 +75,6 @@ std::optional<std::string> environment_utf8(const char *name) {
     const char *value = std::getenv(name);
     if (value == nullptr) return std::nullopt;
     return std::string(value);
-}
-
-std::vector<std::string> utf8_arguments(int argc, char **argv) {
-    return std::vector<std::string>(argv, argv + argc);
 }
 
 void use_utf8_console() {}

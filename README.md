@@ -6,7 +6,7 @@ yokuma is a fork of [Yakumo](https://github.com/TeamGDB/Yakumo) by TeamGDB, whic
 
 ## Goal
 
-yokuma does not aim to reproduce the original game faithfully. It replaces the recompiled original code step by step with its own native implementation: typed data instead of the PSP memory image, no code overlays, no address arithmetic. Yakumo already replaced everything below the game (system software, graphics, audio); yokuma grows that native layer upwards into the game itself.
+yokuma does not aim to reproduce the original game faithfully. It replaces the recompiled original code step by step with its own native implementation: typed data instead of the PSP memory image, no code overlays, no address arithmetic. Yakumo already replaced everything below the game (system software, graphics, audio); yokuma grows that native layer upwards into the game itself. The native layer is to become Rust: Rust already drives the start, and the C++ host is a set of libraries it calls until they are replaced.
 
 Compatibility with mods, other platforms or PSP hardware is not a goal. Features of Yakumo that do not serve this goal have been removed: the installer, Android and touch controls, mods, text translations (I hope to bring this back at some point) and release packaging. Sorry Android people, but this will allow me to work much faster.
 

@@ -3,6 +3,8 @@
 yokuma replaces the recompiled code of MHP3rd step by step with its own native
 implementation; see README.md. `make help` lists the build, run and test commands.
 
+- New native code is Rust (`profiles/mhp3rd/native`). Rust owns the start and
+  calls the C++ host through narrow steps, which go as Rust replaces them.
 - English in everything committed: code, comments, docs, commit messages.
 - No game data, original code or code generated from it in Git: disc image,
   EBOOT.ELF, DATA.BIN contents, `profiles/mhp3rd/generated/`, overlays.

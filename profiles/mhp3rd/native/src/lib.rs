@@ -1,7 +1,9 @@
-//! Native replacements of cuts of the original code, called by host/seam.
+//! yokuma's native code: it starts the program (start.rs) and replaces cuts of
+//! the original code, which host/seam enters.
 
 mod seam;
 mod sound_driver;
+mod start;
 
 /// The entries the native code implements.
 #[no_mangle]

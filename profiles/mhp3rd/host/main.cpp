@@ -33,18 +33,15 @@ void MHP3RD_CAMERA_HELPER_UNIT(Runtime &, AllegrexContext &);
 #endif
 
 #include <atomic>
-#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
-#include <limits>
-#include <optional>
+#include <memory>
 #include <string>
 #include <thread>
-#include <vector>
 
 #if defined(__linux__)
 #include <sys/resource.h>
@@ -95,46 +92,6 @@ void ensure_main_stack(char **argv) {
 }
 #endif
 
-std::uint64_t configured_max_dispatches() {
-    constexpr std::uint64_t default_limit = 4'000'000'000ull;
-    const char *text = std::getenv("PSPRECOMP_MAX_DISPATCHES");
-    if (text == nullptr || *text == '\0') return default_limit;
-    errno = 0;
-    char *end = nullptr;
-    const unsigned long long parsed = std::strtoull(text, &end, 0);
-    if (errno == ERANGE || end == text || *end != '\0' || parsed == 0u)
-        throw psprecomp::Error(std::string("Invalid PSPRECOMP_MAX_DISPATCHES value: ") + text);
-    return static_cast<std::uint64_t>(parsed);
-}
-
-constexpr const char *kUsage = "usage: yokuma [game_dir]\n"
-                               "       yokuma --adhoc-server [port]\n"
-                               "  game_dir        the prepared game: EBOOT.ELF, disc.iso and ms0/ (default: MHP3RD_GAME_DIR);\n"
-                               "                  settings, caches and logs are kept there too\n"
-                               "  --adhoc-server  run only the ad hoc server that Network > Host a session\n"
-                               "                  starts, on TCP port (default 27312) and the next one up,\n"
-                               "                  announced on the local network, until Ctrl+C\n";
-
-class UsageError final : public std::runtime_error {
-public:
-    explicit UsageError(const std::string &message) : std::runtime_error(message) {}
-};
-
-// The game directory: the argument, else MHP3RD_GAME_DIR. `arguments` are
-// UTF-8 (utf8_arguments), the program's name first.
-std::filesystem::path game_directory_from(const std::vector<std::string> &arguments) {
-    if (arguments.size() > 2) throw UsageError("unexpected argument " + arguments[2]);
-    if (arguments.size() == 2) {
-        const std::string &arg = arguments[1];
-        if (arg == "--help" || arg == "-h") throw UsageError("");
-        if (!arg.empty() && arg[0] == '-') throw UsageError("unknown option " + arg);
-        return mhp3rd::path_from_utf8(arg);
-    }
-    const std::filesystem::path dir = mhp3rd::environment_path("MHP3RD_GAME_DIR");
-    if (dir.empty()) throw UsageError("no game directory: pass game_dir or set MHP3RD_GAME_DIR");
-    return dir;
-}
-
 std::atomic<bool> stop_server{false};
 
 extern "C" void on_stop_signal(int) {
@@ -142,21 +99,14 @@ extern "C" void on_stop_signal(int) {
 }
 
 // The built-in ad hoc server without the game, for leaving it running.
-int run_adhoc_server(int argc, char **argv) {
+extern "C" int adhoc_server(std::uint16_t port) {
     using namespace mhp3rd::adhoc;
     ServerConfig config;
     config.print_events = true;
-    if (argc > 2) {
-        const unsigned long port = std::strtoul(argv[2], nullptr, 10);
-        if (port < 1024u || port > 65534u) {
-            std::cerr << "yokuma: --adhoc-server takes a port from 1024 to 65534\n";
-            return 2;
-        }
-        config.adhocctl_port = static_cast<std::uint16_t>(port);
-    }
+    if (port != 0u) config.adhocctl_port = port;
     Server server;
     if (!server.start(config)) {
-        std::cerr << "Cannot start the ad hoc server: " << server.status().error << "\n";
+        std::cerr << "ERROR: adhoc: cannot start the server: " << server.status().error << "\n";
         return 1;
     }
     std::string name = local_host_name();
@@ -186,26 +136,14 @@ int run_adhoc_server(int argc, char **argv) {
     return 0;
 }
 
-} // namespace
+struct Game {
+    psprecomp::Runtime runtime{mhp3rd::kGuestRamBytes};
+    std::uint32_t entry{};
+};
 
-int main(int argc, char **argv) {
-#if defined(__linux__)
-    ensure_main_stack(argv);
-#endif
-    mhp3rd::use_utf8_console();
+extern "C" Game *load_game(const char *game_dir_utf8) {
     try {
-        if (argc > 1 && std::string(argv[1]) == "--adhoc-server") return run_adhoc_server(argc, argv);
-        std::filesystem::path game_dir;
-        try {
-            game_dir = game_directory_from(mhp3rd::utf8_arguments(argc, argv));
-        } catch (const UsageError &e) {
-            if (*e.what() == '\0') {
-                std::cout << kUsage;
-                return 0;
-            }
-            std::cerr << "ERROR: startup: " << e.what() << "\n" << kUsage;
-            return 2;
-        }
+        const std::filesystem::path game_dir = mhp3rd::path_from_utf8(game_dir_utf8);
         mhp3rd::install::set_game_directory(game_dir);
         const std::filesystem::path executable = game_dir / mhp3rd::install::kExecutableFile;
         mhp3rd::ProfilePaths paths;
@@ -224,7 +162,9 @@ int main(int argc, char **argv) {
         if (elf.required_ram_size(mhp3rd::kLoadBase) != mhp3rd::kGuestRamBytes)
             throw psprecomp::Error("Executable does not match the 64 MiB MHP3rd HD layout");
 
-        psprecomp::Runtime runtime(mhp3rd::kGuestRamBytes);
+        auto game = std::make_unique<Game>();
+        psprecomp::Runtime &runtime = game->runtime;
+        game->entry = elf.runtime_entry(mhp3rd::kLoadBase);
         for (const EmbeddedNid &entry : kEmbeddedNids) runtime.nids().add(entry.library, entry.nid, entry.name);
         (void)elf.load_and_relocate(runtime.memory(), mhp3rd::kLoadBase);
         {
@@ -244,31 +184,62 @@ int main(int argc, char **argv) {
         std::cout << "yokuma PSP bootstrap\n"
                   << "Executable: " << mhp3rd::path_to_utf8(executable) << "\n"
                   << "SHA-256:    " << sha256 << "\n"
-                  << "Disc image: " << (paths.disc_image.empty() ? "<none>" : mhp3rd::path_to_utf8(paths.disc_image))
-                  << "\n"
-                  << "Entry:      " << psprecomp::hex32(elf.runtime_entry(mhp3rd::kLoadBase)) << "\n"
+                  << "Disc image: " << mhp3rd::path_to_utf8(paths.disc_image) << "\n"
+                  << "Entry:      " << psprecomp::hex32(game->entry) << "\n"
                   << "Functions:  " << runtime.function_count() << "\n";
-        if (runtime.function_count() == 0u) {
-            std::cout << "No generated functions are linked. Run profiles/mhp3rd/scripts/generate.sh and rebuild.\n";
-            return 3;
-        }
-
-        runtime.run(elf.runtime_entry(mhp3rd::kLoadBase), configured_max_dispatches());
-        mhp3rd::record::finish_cut_recorder();
-        // The network threads stop here, while everything they use still exists.
-        mhp3rd::adhoc_shutdown();
-        const std::string &reason = runtime.stop_reason();
-        if (reason == mhp3rd::kStopQuitFromMenu || reason == mhp3rd::kStopWindowClosed ||
-            reason == mhp3rd::kStopGameExited || reason == mhp3rd::kStopPadReplayComplete) {
-            std::cout << "Stopped: " << reason << "\n";
-            return 0;
-        }
-        std::cerr << "ERROR: runtime: " << reason << "\n" << mhp3rd::kernel().describe_threads() << "\n";
-        runtime.report_hle_histogram();
-        return 4;
+        if (runtime.function_count() == 0u)
+            throw psprecomp::Error("no generated functions are linked: run profiles/mhp3rd/scripts/generate.sh and rebuild");
+        return game.release();
     } catch (const std::exception &e) {
         mhp3rd::adhoc_shutdown();
         std::cerr << "ERROR: yokuma: " << e.what() << "\n";
+        return nullptr;
+    }
+}
+
+extern "C" int run_game(Game *game, std::uint64_t max_dispatches) {
+    psprecomp::Runtime &runtime = game->runtime;
+    try {
+        runtime.run(game->entry, max_dispatches);
+        mhp3rd::record::finish_cut_recorder();
+    } catch (const std::exception &e) {
+        std::cerr << "ERROR: yokuma: " << e.what() << "\n";
         return 1;
     }
+    const std::string &reason = runtime.stop_reason();
+    if (reason == mhp3rd::kStopQuitFromMenu || reason == mhp3rd::kStopWindowClosed ||
+        reason == mhp3rd::kStopGameExited || reason == mhp3rd::kStopPadReplayComplete) {
+        std::cout << "Stopped: " << reason << "\n";
+        return 0;
+    }
+    std::cerr << "ERROR: runtime: " << reason << "\n" << mhp3rd::kernel().describe_threads() << "\n";
+    runtime.report_hle_histogram();
+    return 4;
+}
+
+// The network threads stop first, while everything they use still exists.
+extern "C" void close_game(Game *game) {
+    mhp3rd::adhoc_shutdown();
+    delete game;
+}
+
+struct Host {
+    int (*adhoc_server)(std::uint16_t);
+    Game *(*load)(const char *);
+    int (*run)(Game *, std::uint64_t);
+    void (*close)(Game *);
+};
+
+extern "C" int yokuma_main(const Host *host);
+
+} // namespace
+
+// Rust drives the start (native/src/start.rs) through these steps.
+int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+#if defined(__linux__)
+    ensure_main_stack(argv);
+#endif
+    mhp3rd::use_utf8_console();
+    static constexpr Host host{adhoc_server, load_game, run_game, close_game};
+    return yokuma_main(&host);
 }

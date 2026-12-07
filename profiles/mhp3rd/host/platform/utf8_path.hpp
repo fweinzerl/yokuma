@@ -4,7 +4,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 // Paths and the text that names them, the same way on every platform.
 //
@@ -26,10 +25,6 @@ namespace mhp3rd {
 [[nodiscard]] std::optional<std::string> environment_utf8(const char *name);
 // An environment variable that names a path; empty when unset or empty.
 [[nodiscard]] std::filesystem::path environment_path(const char *name);
-
-// The program's arguments as UTF-8. On Windows they are read again from the
-// wide command line, since main's argv is in the ANSI code page.
-[[nodiscard]] std::vector<std::string> utf8_arguments(int argc, char **argv);
 
 // Lets the console show the UTF-8 the host prints (Windows); nothing elsewhere.
 void use_utf8_console();
