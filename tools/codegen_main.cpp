@@ -1160,6 +1160,12 @@ std::string generated_unit_cpp_entry_name(std::uint32_t unit) {
     return generated_unit_cpp_name(unit) + "_entry";
 }
 
+// An entry's id in its unit's dispatcher: its word offset from the unit's start, plus one, so that code left out of
+// a unit does not move the ids of the entries after it and the units that call them stay unchanged.
+std::uint32_t entry_id(std::uint32_t unit_address, std::uint32_t label) {
+    return (label - unit_address) / 4u + 1u;
+}
+
 std::string direct_unit_chain_expression(
     std::uint32_t unit, std::uint32_t target, const std::map<std::uint32_t, std::uint16_t> *direct_entry_ids) {
     if (direct_entry_ids != nullptr) {
@@ -1245,8 +1251,7 @@ std::string emit_function_source(
 
     if (dense_dispatch) {
         std::map<std::uint32_t, std::uint32_t> id_by_label;
-        std::uint32_t next_id = 1u;
-        for (const auto label : function.entry_labels) id_by_label[label] = next_id++;
+        for (const auto label : function.entry_labels) id_by_label[label] = entry_id(function.address, label);
 
         body << "static const std::uint16_t " << table_name << "[" << (dense_span / 4u) << "] = {";
         for (std::uint32_t offset = 0u; offset < dense_span; offset += 4u) {
@@ -1880,13 +1885,15 @@ int generate_auto(const std::filesystem::path &elf_path, const std::filesystem::
     std::set<std::uint32_t> unit_indices;
     for (const auto &unit : units) unit_indices.insert(unit.bucket);
 
-    // assign the same compact entry ids used by each unit's dense
-    // dispatcher globally before emission. Fixed cross-unit edges can pass the
-    // destination id directly and skip the target unit's PC->entry table lookup.
+    // assign the same entry ids used by each unit's dense dispatcher globally
+    // before emission. Fixed cross-unit edges can pass the destination id
+    // directly and skip the target unit's PC->entry table lookup.
+    if (unit_span_bytes / 4u >= UINT16_MAX) throw psprecomp::Error("unit_span_bytes too large for 16-bit entry ids");
     std::map<std::uint32_t, std::uint16_t> direct_entry_ids;
     for (const auto &unit : units) {
-        std::uint16_t id = 1u;
-        for (const auto label : unit.entries) direct_entry_ids[label] = id++;
+        for (const auto label : unit.entries)
+            direct_entry_ids[label] =
+                static_cast<std::uint16_t>(entry_id(executable_base + unit.bucket * unit_span_bytes, label));
     }
 
     // External declarations let fixed cross-unit edges become native direct
