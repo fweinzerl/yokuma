@@ -1169,22 +1169,15 @@ std::uint32_t entry_id(std::uint32_t unit_address, std::uint32_t label) {
 }
 
 std::string direct_unit_chain_expression(
-    std::uint32_t unit, std::uint32_t target, const std::map<std::uint32_t, std::uint16_t> *direct_entry_ids) {
-    if (direct_entry_ids != nullptr) {
-        const auto found = direct_entry_ids->find(target);
-        if (found != direct_entry_ids->end() && found->second != 0u) {
-            return "rt.invoke_chained_direct<&" + generated_unit_cpp_entry_name(unit) + ", " + std::to_string(unit) +
-                "u, " + std::to_string(found->second) + "u, " + psprecomp::hex32(target) + "u>(ctx, &aot_mem)";
-        }
-    }
-    return "rt.invoke_chained_direct<&" + generated_unit_cpp_name(unit) + ", " + std::to_string(unit) +
-        "u>(ctx, &aot_mem)";
+    std::uint32_t unit, std::uint32_t target, const std::map<std::uint32_t, std::uint16_t> &direct_entry_ids) {
+    return "rt.invoke_chained_direct<&" + generated_unit_cpp_entry_name(unit) + ", " + std::to_string(unit) + "u, " +
+        std::to_string(direct_entry_ids.at(target)) + "u, " + psprecomp::hex32(target) + "u>(ctx, &aot_mem)";
 }
 
 void emit_target(std::ostringstream &body, std::uint32_t target, const std::set<std::uint32_t> &labels,
     const char *indent, std::uint32_t executable_base = 0u, std::uint32_t unit_span_bytes = 0u,
     const std::map<std::uint32_t, std::uint16_t> *direct_entry_ids = nullptr,
-    const std::set<std::uint32_t> *import_stubs = nullptr, const std::set<std::uint32_t> *unit_indices = nullptr) {
+    const std::set<std::uint32_t> *import_stubs = nullptr) {
     if (labels.contains(target)) {
         body << indent << "goto L_" << psprecomp::hex32(target).substr(2) << ";\n";
         return;
@@ -1208,11 +1201,11 @@ void emit_target(std::ostringstream &body, std::uint32_t target, const std::set<
     // Only chain directly into units that were actually emitted. A fixed jump
     // outside the analyzed code (e.g. into a runtime-loaded overlay slot) has
     // no generated symbol and must go through the runtime lookup instead.
-    const bool direct_unit = unit_span_bytes != 0u && target >= executable_base &&
-        (unit_indices == nullptr || unit_indices->contains((target - executable_base) / unit_span_bytes));
+    // A target without emitted code, such as one replaced by native code, has no entry id.
+    const bool direct_unit = unit_span_bytes != 0u && direct_entry_ids != nullptr && direct_entry_ids->contains(target);
     if (direct_unit) {
         const std::uint32_t unit = (target - executable_base) / unit_span_bytes;
-        body << indent << "(void)" << direct_unit_chain_expression(unit, target, direct_entry_ids) << "; return;\n";
+        body << indent << "(void)" << direct_unit_chain_expression(unit, target, *direct_entry_ids) << "; return;\n";
     } else {
         body << indent << "ctx.pc = " << psprecomp::hex32(target)
              << "u; (void)rt.invoke_chained_call(ctx, &aot_mem); return;\n";
@@ -1228,7 +1221,6 @@ struct GeneratedFunctionInput {
     std::uint32_t unit_span_bytes{};
     const std::map<std::uint32_t, std::uint16_t> *direct_entry_ids{};
     const std::set<std::uint32_t> *import_stubs{};
-    const std::set<std::uint32_t> *unit_indices{};
 };
 
 std::string emit_function_source(
@@ -1351,22 +1343,18 @@ std::string emit_function_source(
                     if (likely_branch) {
                         body << "    if (" << condition << ") {\n" << emit_regular(slot, pc + 4u);
                         emit_target(body, target, function.entry_labels, "        ", function.executable_base,
-                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs,
-                            function.unit_indices);
+                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                         body << "    }\n";
                         emit_target(body, fallthrough, function.entry_labels, "    ", function.executable_base,
-                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs,
-                            function.unit_indices);
+                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                     } else {
                         body << "    { const bool branch_taken = " << condition << ";\n"
                              << emit_regular(slot, pc + 4u) << "      if (branch_taken) {\n";
                         emit_target(body, target, function.entry_labels, "          ", function.executable_base,
-                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs,
-                            function.unit_indices);
+                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                         body << "      }\n";
                         emit_target(body, fallthrough, function.entry_labels, "      ", function.executable_base,
-                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs,
-                            function.unit_indices);
+                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                         body << "    }\n";
                     }
                 } else if (decoded.kind == psprecomp::OpcodeKind::J || decoded.kind == psprecomp::OpcodeKind::Jal) {
@@ -1377,8 +1365,7 @@ std::string emit_function_source(
                     body << emit_regular(slot, pc + 4u);
                     if (decoded.kind == psprecomp::OpcodeKind::J) {
                         emit_target(body, target, function.entry_labels, "    ", function.executable_base,
-                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs,
-                            function.unit_indices);
+                            function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                     } else if (function.entry_labels.contains(target)) {
                         // Fixed same-unit JAL: the destination is already a C++
                         // label. Going through ctx.pc + LOCAL_DISPATCH needlessly
@@ -1406,17 +1393,15 @@ std::string emit_function_source(
                         }
                         // Otherwise run the callee inline and resume locally only
                         // if it came back to our return address.
-                        const bool direct_unit = function.unit_span_bytes != 0u && target >= function.executable_base &&
-                            (function.unit_indices == nullptr ||
-                                function.unit_indices->contains(
-                                    (target - function.executable_base) / function.unit_span_bytes));
+                        const bool direct_unit = function.unit_span_bytes != 0u &&
+                            function.direct_entry_ids != nullptr && function.direct_entry_ids->contains(target);
                         const std::uint32_t target_unit =
                             direct_unit ? (target - function.executable_base) / function.unit_span_bytes : 0u;
                         if (!direct_unit) body << "    ctx.pc = " << psprecomp::hex32(target) << "u;\n";
                         if (function.entry_labels.contains(return_pc)) {
                             body << "    if (";
                             if (direct_unit)
-                                body << direct_unit_chain_expression(target_unit, target, function.direct_entry_ids);
+                                body << direct_unit_chain_expression(target_unit, target, *function.direct_entry_ids);
                             else
                                 body << "rt.invoke_chained_call(ctx, &aot_mem)";
                             body << " && ctx.pc == " << psprecomp::hex32(return_pc) << "u) goto L_"
@@ -1424,7 +1409,7 @@ std::string emit_function_source(
                         } else {
                             if (direct_unit)
                                 body << "    (void)"
-                                     << direct_unit_chain_expression(target_unit, target, function.direct_entry_ids)
+                                     << direct_unit_chain_expression(target_unit, target, *function.direct_entry_ids)
                                      << ";\n";
                             else
                                 body << "    (void)rt.invoke_chained_call(ctx, &aot_mem);\n";
@@ -1889,8 +1874,6 @@ int generate_auto(const std::filesystem::path &elf_path, const std::filesystem::
         (void)bucket;
         if (!unit.entries.empty()) units.push_back(std::move(unit));
     }
-    std::set<std::uint32_t> unit_indices;
-    for (const auto &unit : units) unit_indices.insert(unit.bucket);
 
     // assign the same entry ids used by each unit's dense dispatcher globally
     // before emission. Fixed cross-unit edges can pass the destination id
@@ -1940,7 +1923,6 @@ int generate_auto(const std::filesystem::path &elf_path, const std::filesystem::
             chain_units ? unit_span_bytes : 0u,
             chain_units ? &direct_entry_ids : nullptr,
             &import_stubs,
-            chain_units ? &unit_indices : nullptr,
         };
 
         progress("unit " + std::to_string(unit_number) + "/" + std::to_string(units.size()) + " " +
