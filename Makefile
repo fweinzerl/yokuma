@@ -25,7 +25,7 @@ help:
 	  'make trace CUT=name              Build a cut recompiled for recording (bin/cuts)' \
   'make bench CUT=name RECORDING=dir Run the native code of a cut against a recording' \
 	  'make test-quick                  Tests without the renderer UI variants' \
-	  'make test                        All tests' \
+	  'make test                        All tests and the smoke check' \
 	  'Overrides: BUILD_DIR JOBS GAME_DIR CMAKE_ARGS SCENARIO CUT RECORDING'
 
 configure:
@@ -69,7 +69,7 @@ test-quick:
 	timeout 900 ctest --test-dir $(BUILD_DIR) -j $(JOBS) --timeout 300 --output-on-failure -E "$(UI_VARIANTS)"
 	python3 profiles/mhp3rd/tests/tool_security_tests.py
 
-test:
+test: smoke
 	cmake --build $(BUILD_DIR) --target psprecomp_test_binaries -j $(JOBS)
 	timeout 1800 ctest --test-dir $(BUILD_DIR) -j $(JOBS) --timeout 300 --output-on-failure
 	python3 profiles/mhp3rd/tests/tool_security_tests.py
