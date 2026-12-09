@@ -1,5 +1,6 @@
 //! The program's start: reads the arguments and runs the host's steps in order.
 
+use crate::seam::{self, Fibers, Yield};
 use std::ffi::{c_char, c_int, c_void, CString};
 
 const USAGE: &str = "usage: yokuma [game_dir]
@@ -11,17 +12,45 @@ const USAGE: &str = "usage: yokuma [game_dir]
                   announced on the local network, until Ctrl+C
 ";
 
-const DEFAULT_MAX_DISPATCHES: u64 = 4_000_000_000;
+/// Why the host's run returned, see host/seam/seam.hpp.
+#[repr(C)]
+struct Halt {
+    kind: u32,
+    value: u32,
+}
+
+const NATIVE: u32 = 0;
+const RETURN: u32 = 1;
+const EXIT: u32 = 2;
 
 /// The steps of the C++ host, handed over by main. Each reports its own errors.
 #[repr(C)]
 pub struct Host {
     /// Runs the ad hoc server until Ctrl+C; port 0 is the default port. Returns the exit code.
     adhoc_server: extern "C" fn(port: u16) -> c_int,
-    /// Loads the game from the UTF-8 game directory; null on failure.
-    load: extern "C" fn(game_dir: *const c_char) -> *mut c_void,
-    /// Runs the game until it stops. Returns the exit code.
-    run: extern "C" fn(game: *mut c_void, max_dispatches: u64) -> c_int,
+    /// Loads the game from the UTF-8 game directory, with the entries that run native code and the interface's font;
+    /// null on failure.
+    load: extern "C" fn(
+        game_dir: *const c_char,
+        entries: *const u32,
+        entry_count: usize,
+        font: *const u8,
+        font_size: usize,
+    ) -> *mut c_void,
+    /// Runs the game until it reaches a native entry, returns into native code or stops.
+    run: extern "C" fn(game: *mut c_void) -> Halt,
+    /// Sets up a call of the game code at `address`, to be run next.
+    call: extern "C" fn(game: *mut c_void, address: u32, args: *const u32, count: u32),
+    /// Sets up the game's own code of `entry`, to be run next.
+    call_original: extern "C" fn(game: *mut c_void, entry: u32),
+    /// Sets up the return to `caller`, to be run next.
+    finish: extern "C" fn(game: *mut c_void, caller: u32),
+    /// The guest thread that halted.
+    thread: extern "C" fn(game: *mut c_void) -> i32,
+    /// v1:v0 of the call that returned.
+    result: extern "C" fn(game: *mut c_void) -> u64,
+    /// The return address of the entry that halted.
+    caller: extern "C" fn(game: *mut c_void) -> u32,
     close: extern "C" fn(game: *mut c_void),
 }
 
@@ -65,19 +94,49 @@ fn adhoc_server(host: &Host, args: &[String]) -> c_int {
 }
 
 fn play(host: &Host, dir: &str) -> c_int {
-    let max_dispatches = match std::env::var("PSPRECOMP_MAX_DISPATCHES") {
-        Err(_) => DEFAULT_MAX_DISPATCHES,
-        Ok(text) => match text.parse::<u64>() {
-            Ok(max) if max > 0 => max,
-            _ => return usage_error(&format!("invalid PSPRECOMP_MAX_DISPATCHES value {text:?}")),
-        },
-    };
     let Ok(dir) = CString::new(dir) else { return usage_error("the game directory contains a NUL") };
-    let game = (host.load)(dir.as_ptr());
+    let (entries, font) = (crate::entries(), crate::font());
+    let game = (host.load)(dir.as_ptr(), entries.as_ptr(), entries.len(), font.as_ptr(), font.len());
     if game.is_null() {
         return 1;
     }
-    let status = (host.run)(game, max_dispatches);
+    let trace = std::env::var_os("MHP3RD_TRACE_SEAM").is_some();
+    let mut fibers = Fibers::default();
+    let status = loop {
+        let halt = (host.run)(game);
+        let thread = (host.thread)(game);
+        let ask = match halt.kind {
+            NATIVE => {
+                if trace {
+                    println!("[seam] enter {:08x}", halt.value);
+                }
+                fibers.enter(thread, halt.value, Some((host.caller)(game)))
+            }
+            RETURN => {
+                let v = (host.result)(game);
+                fibers.resume(thread, v as u32, (v >> 32) as u32)
+            }
+            EXIT => break halt.value as c_int,
+            kind => seam::fail(&format!("the host halted for {kind}")),
+        };
+        match ask {
+            Yield::Call(address, args) => {
+                if trace {
+                    println!("[seam] call {address:08x}");
+                }
+                (host.call)(game, address, args.as_ptr(), args.len() as u32)
+            }
+            Yield::Original => {
+                if trace {
+                    println!("[seam] original {:08x}", fibers.entry());
+                }
+                (host.call_original)(game, fibers.entry())
+            }
+            Yield::Done => (host.finish)(game, fibers.caller().unwrap_or_else(|| seam::fail("the finished entry has no caller"))),
+        }
+    };
+    // Dropping a suspended fiber would unwind its stack
+    std::mem::forget(fibers);
     (host.close)(game);
     status
 }

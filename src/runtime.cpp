@@ -226,7 +226,8 @@ void append_gpr_dump(std::ostringstream &message, const AllegrexContext &ctx) {
 
 bool Runtime::run_starvation_boundary(AllegrexContext &ctx) {
     const std::uint64_t interval = g_runtime_starvation_interval_fast;
-    if (g_starvation_hook == nullptr || interval == 0u) return true;
+    // A pause keeps the registers of the dispatch that paused, so no preemption
+    if (g_starvation_hook == nullptr || interval == 0u || paused_) return true;
     // Preserve excess work if a context switch deferred several boundaries.
     dispatches_since_import_ -= std::min(dispatches_since_import_, interval);
     const RuntimeExecutionContextToken before = capture_runtime_execution_context();
@@ -562,7 +563,7 @@ std::filesystem::path Runtime::translate_path(const std::string &psp_path) const
 }
 
 void Runtime::run(std::uint32_t entry, std::uint64_t max_dispatches) {
-    stopped_ = false;
+    stopped_ = paused_ = false;
     stop_reason_.clear();
     cpu_.pc = entry;
     load_counted_pcs();
@@ -622,15 +623,20 @@ void Runtime::run(std::uint32_t entry, std::uint64_t max_dispatches) {
         }
         if (starvation_every != 0u) (void)account_dispatch_work(cpu_, true);
     }
-    // Says which guest addresses ran without a recompiled function, so a
-    // profile can see what is worth adding to its corpus.
-    report_interpreter_stats();
-    if (!stopped_ && max_dispatches != 0u) stop("Dispatch limit reached at " + hex32(cpu_.pc));
+    if (paused_) stopped_ = false;
+    else if (!stopped_ && max_dispatches != 0u) stop("Dispatch limit reached at " + hex32(cpu_.pc));
 }
 
 void Runtime::stop(std::string reason) {
     stopped_ = true;
+    paused_ = false;
     stop_reason_ = std::move(reason);
+}
+void Runtime::pause() noexcept {
+    stopped_ = paused_ = true;
+}
+bool Runtime::paused() const noexcept {
+    return paused_;
 }
 bool Runtime::stopped() const noexcept {
     return stopped_;

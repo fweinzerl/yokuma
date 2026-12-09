@@ -68,7 +68,6 @@ Variables for tracing, testing and measuring. None of them is needed to play.
 | `MHP3RD_INPUT_LIVE` | A file read while the game runs; each complete line appended to it is an input-script step timed from when it is read, to drive two instances side by side. Both LF and Windows CRLF line endings work; an incomplete final line waits for its newline |
 | `MHP3RD_DUMP_OVERLAYS` | Directory to dump an overlay that has no library into |
 | `PSPRECOMP_NO_INTERPRETER=1` | Stop at uncompiled code instead of interpreting it |
-| `PSPRECOMP_MAX_DISPATCHES` | Stop after this many dispatches |
 | `PSPRECOMP_HLE_HISTOGRAM=1` | Print import call counts on exit |
 
 ## Scenarios

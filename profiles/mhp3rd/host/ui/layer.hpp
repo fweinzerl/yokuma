@@ -3,6 +3,7 @@
 #include "input/bindings.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -31,6 +32,9 @@ class VulkanRenderer;
 namespace mhp3rd::ui {
 
 enum class InputDevice { Keyboard, Gamepad, Touch };
+
+// The font of the interface; the caller keeps it alive for the program's lifetime.
+void set_font(const std::uint8_t *data, std::size_t size);
 
 class Layer {
 public:

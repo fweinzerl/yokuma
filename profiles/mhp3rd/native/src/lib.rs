@@ -1,9 +1,9 @@
 //! yokuma's native code: it starts the program (start.rs) and replaces cuts of
-//! the original code, which host/seam enters.
+//! the original code, which the loop in start.rs enters.
 
 mod frame_list;
 mod glyphs;
-mod seam;
+pub mod seam;
 mod sound_driver;
 mod start;
 mod text;
@@ -26,21 +26,17 @@ const fn concat(parts: [&[u32]; 3]) -> [u32; COUNT] {
 }
 
 /// The entries the native code implements.
-#[no_mangle]
-pub extern "C" fn native_entries(entries: *mut *const u32) -> usize {
-    unsafe { *entries = ENTRIES.as_ptr() };
-    COUNT
+pub fn entries() -> &'static [u32] {
+    &ENTRIES
 }
 
 /// The bundled font, for the host's own interface.
-#[no_mangle]
-pub extern "C" fn native_font(size: *mut usize) -> *const u8 {
-    unsafe { *size = glyphs::FONT.len() };
-    glyphs::FONT.as_ptr()
+pub fn font() -> &'static [u8] {
+    glyphs::FONT
 }
 
-#[no_mangle]
-pub extern "C" fn native_enter(entry: u32) {
+/// Runs the native code of `entry`.
+pub fn enter(entry: u32) {
     if sound_driver::game::ENTRIES.contains(&entry) {
         return sound_driver::game::enter(entry);
     }

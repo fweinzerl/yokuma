@@ -1,21 +1,27 @@
-//! The only way native code reaches the rest of the game: the seam functions of host/seam/seam.hpp.
+//! The only way native code reaches the rest of the game: the seam functions of host/seam/seam.hpp, and the fibers
+//! native code runs on. A call into the original code suspends the fiber; its driver (start.rs, the test bench)
+//! carries the call out and resumes the fiber with the result.
 
 // Cuts use the parts they need; the rest stays offered.
 #![allow(dead_code)]
 
+use corosensei::stack::DefaultStack;
+use corosensei::{Coroutine, CoroutineResult, Yielder};
+use std::cell::Cell;
+use std::collections::HashMap;
+
+const STACK: usize = 1 << 20;
+
 extern "C" {
     fn seam_arg(i: u32) -> u32;
     fn seam_stack_arg(i: u32) -> u32;
-    fn seam_caller() -> u32;
     fn seam_vblank() -> u64;
     fn seam_flips() -> u64;
     fn seam_set_return(v0: u32, v1: u32);
-    fn seam_call(address: u32, args: *const u32, count: u32) -> u64;
-    fn seam_call_original() -> u64;
     fn seam_read(address: u32, out: *mut u8, size: u32);
     fn seam_write(address: u32, data: *const u8, size: u32);
     fn seam_ge_run(runs: *const u32, count: u32, jumped: bool);
-    fn seam_hud_part() -> u32;
+    fn seam_hud_part(caller: u32) -> u32;
     fn seam_packet_filed(packet: u32, part: u32);
     fn seam_ui_scale() -> u32;
     fn seam_atlas_upload(page: u32, x: u32, y: u32, width: u32, height: u32, pixels: *const u8);
@@ -49,7 +55,7 @@ pub fn stack_arg(i: u32) -> u32 {
 
 /// Return address of the entry's caller.
 pub fn caller() -> u32 {
-    unsafe { seam_caller() }
+    RUNNING.get().caller.unwrap_or_else(|| fail("the entry has no caller"))
 }
 
 /// Vertical blanks since start, to place a report in time.
@@ -68,12 +74,12 @@ pub fn set_return(v0: u32, v1: u32) {
 
 /// Calls the game code at `address`; returns (v0, v1).
 pub fn call(address: u32, args: &[u32]) -> (u32, u32) {
-    split(unsafe { seam_call(address, args.as_ptr(), args.len() as u32) })
+    suspend(Yield::Call(address, args.to_vec()))
 }
 
 /// Runs the game's own code of the entry with its arguments; returns (v0, v1).
 pub fn call_original() -> (u32, u32) {
-    split(unsafe { seam_call_original() })
+    suspend(Yield::Original)
 }
 
 pub fn read(address: u32, out: &mut [u8]) {
@@ -92,7 +98,7 @@ pub fn ge_run(runs: &[[u32; 2]], jumped: bool) {
 
 /// The HUD part of the guest call that entered the entry, from the guest stack; 0 outside the HUD.
 pub fn hud_part() -> u8 {
-    unsafe { seam_hud_part() as u8 }
+    unsafe { seam_hud_part(caller()) as u8 }
 }
 
 /// The entry files the GE packet at `packet` for HUD part `part`.
@@ -132,6 +138,90 @@ pub fn read_u8(address: u32) -> u8 {
     byte[0]
 }
 
-fn split(v: u64) -> (u32, u32) {
-    (v as u32, (v >> 32) as u32)
+pub fn fail(message: &str) -> ! {
+    eprintln!("ERROR: seam: {message}");
+    std::process::exit(1)
+}
+
+/// What a fiber asks its driver for.
+pub enum Yield {
+    Call(u32, Vec<u32>),
+    Original,
+    Done,
+}
+
+type Co = Coroutine<(u32, u32), Yield, (), DefaultStack>;
+
+#[derive(Clone, Copy)]
+struct Running {
+    yielder: *const Yielder<(u32, u32), Yield>,
+    caller: Option<u32>,
+}
+
+thread_local! {
+    static RUNNING: Cell<Running> = const { Cell::new(Running { yielder: std::ptr::null(), caller: None }) };
+}
+
+fn suspend(ask: Yield) -> (u32, u32) {
+    let me = RUNNING.get();
+    let back = unsafe { &*me.yielder }.suspend(ask);
+    RUNNING.set(me);
+    back
+}
+
+struct Fiber {
+    co: Co,
+    entry: u32,
+    caller: Option<u32>,
+}
+
+/// The native code's calls in flight: per guest thread, the fibers waiting for the original code to return,
+/// innermost last.
+#[derive(Default)]
+pub struct Fibers {
+    waiting: HashMap<i32, Vec<Fiber>>,
+    idle: Vec<DefaultStack>,
+    last: (u32, Option<u32>),
+}
+
+impl Fibers {
+    /// Runs the native code of `entry` on a fiber of `thread` until it asks for something.
+    pub fn enter(&mut self, thread: i32, entry: u32, caller: Option<u32>) -> Yield {
+        let stack = self.idle.pop().unwrap_or_else(|| DefaultStack::new(STACK).unwrap_or_else(|e| fail(&format!("no stack: {e}"))));
+        let co = Coroutine::with_stack(stack, move |yielder, _| {
+            RUNNING.set(Running { yielder, caller });
+            crate::enter(entry);
+        });
+        self.run(thread, Fiber { co, entry, caller }, (0, 0))
+    }
+
+    /// Resumes the innermost fiber of `thread` with the results of the call it waits for.
+    pub fn resume(&mut self, thread: i32, v0: u32, v1: u32) -> Yield {
+        let fiber = self.waiting.get_mut(&thread).and_then(Vec::pop).unwrap_or_else(|| fail("return to native code in a thread with none waiting"));
+        self.run(thread, fiber, (v0, v1))
+    }
+
+    /// The entry of the fiber that last asked for something.
+    pub fn entry(&self) -> u32 {
+        self.last.0
+    }
+
+    /// The caller of the entry of the fiber that last asked for something.
+    pub fn caller(&self) -> Option<u32> {
+        self.last.1
+    }
+
+    fn run(&mut self, thread: i32, mut fiber: Fiber, input: (u32, u32)) -> Yield {
+        self.last = (fiber.entry, fiber.caller);
+        match fiber.co.resume(input) {
+            CoroutineResult::Yield(ask) => {
+                self.waiting.entry(thread).or_default().push(fiber);
+                ask
+            }
+            CoroutineResult::Return(()) => {
+                self.idle.push(fiber.co.into_stack());
+                Yield::Done
+            }
+        }
+    }
 }

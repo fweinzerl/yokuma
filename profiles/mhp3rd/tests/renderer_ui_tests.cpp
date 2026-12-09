@@ -56,6 +56,7 @@
 #include "imgui_internal.h"
 #include "backends/imgui_impl_sdl3.h"
 #include <fstream>
+#include <iterator>
 #include "imgui.h"
 #include <SDL3/SDL.h>
 #include <array>
@@ -5666,6 +5667,13 @@ int run_contracts(int scripts) {
 }
 
 int main(int argc, char **argv) {
+    std::ifstream font_file(MHP3RD_TEST_FONT, std::ios::binary);
+    const std::vector<std::uint8_t> font(std::istreambuf_iterator<char>(font_file), {});
+    if (font.empty()) {
+        std::cerr << "ERROR: test: cannot read " MHP3RD_TEST_FONT "\n";
+        return 2;
+    }
+    mhp3rd::ui::set_font(font.data(), font.size());
     try {
         int mode = 0;
         if (argc > 1) {

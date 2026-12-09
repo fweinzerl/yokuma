@@ -31,11 +31,11 @@
 #include <utility>
 #include <vector>
 
-// The bundled font, owned by the native code for the program's lifetime.
-extern "C" const std::uint8_t *native_font(std::size_t *size);
-
 namespace mhp3rd::ui {
 namespace {
+
+const std::uint8_t *g_font;
+std::size_t g_font_size;
 
 // How long an Esc waits for a gamepad press that would mark it as sent by
 // Steam's controller layout rather than by a keyboard.
@@ -46,11 +46,9 @@ constexpr auto kEscapeWindow = std::chrono::milliseconds(100);
 constexpr auto kMinFrameTime = std::chrono::microseconds(8'333);
 
 void load_fonts() {
-    std::size_t size = 0;
-    const std::uint8_t *font = native_font(&size);
     ImFontConfig config;
     config.FontDataOwnedByAtlas = false;
-    if (ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<std::uint8_t *>(font), static_cast<int>(size), 0.0f,
+    if (ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<std::uint8_t *>(g_font), static_cast<int>(g_font_size), 0.0f,
             &config) == nullptr) {
         std::cerr << "ERROR: ui: the bundled font does not load\n";
         std::exit(1);
@@ -90,6 +88,11 @@ bool face_button_held() {
 }
 
 } // namespace
+
+void set_font(const std::uint8_t *data, std::size_t size) {
+    g_font = data;
+    g_font_size = size;
+}
 
 Layer &Layer::get() {
     static Layer layer;

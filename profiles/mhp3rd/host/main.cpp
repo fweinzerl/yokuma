@@ -10,6 +10,9 @@
 
 #include "record/cut_recorder.hpp"
 #include "seam/seam.hpp"
+#if defined(MHP3RD_HAS_RENDERER)
+#include "ui/layer.hpp"
+#endif
 #include "install/game_identity.hpp"
 #include "install/user_data.hpp"
 #include "hle/hle_common.hpp"
@@ -20,6 +23,7 @@
 
 #include "psprecomp/common.hpp"
 #include "psprecomp/elf32.hpp"
+#include "psprecomp/interpreter.hpp"
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/sha256.hpp"
 
@@ -39,6 +43,7 @@ void MHP3RD_CAMERA_HELPER_UNIT(Runtime &, AllegrexContext &);
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -141,7 +146,12 @@ struct Game {
     std::uint32_t entry{};
 };
 
-extern "C" Game *load_game(const char *game_dir_utf8) {
+extern "C" Game *load_game(const char *game_dir_utf8, const std::uint32_t *entries, std::size_t entry_count,
+    [[maybe_unused]] const std::uint8_t *font, [[maybe_unused]] std::size_t font_size) {
+    mhp3rd::seam::set_entries(entries, entry_count);
+#if defined(MHP3RD_HAS_RENDERER)
+    mhp3rd::ui::set_font(font, font_size);
+#endif
     try {
         const std::filesystem::path game_dir = mhp3rd::path_from_utf8(game_dir_utf8);
         mhp3rd::install::set_game_directory(game_dir);
@@ -172,6 +182,7 @@ extern "C" Game *load_game(const char *game_dir_utf8) {
             psprecomp::register_generated_functions(runtime);
         }
         mhp3rd::install_profile(runtime, elf, paths);
+        runtime.cpu().pc = game->entry;
         if (sha256 == mhp3rd::install::kExecutableSha256) (void)mhp3rd::camera::prepare_game_aspect(runtime);
 #if defined(MHP3RD_CAMERA_HELPER_UNIT)
         // CMake names the generated unit that holds the camera's rotation
@@ -197,24 +208,54 @@ extern "C" Game *load_game(const char *game_dir_utf8) {
     }
 }
 
-extern "C" int run_game(Game *game, std::uint64_t max_dispatches) {
+// Runs until a native entry, a return into native code, or the end of the game.
+extern "C" mhp3rd::seam::Halt run_game(Game *game) {
     psprecomp::Runtime &runtime = game->runtime;
     try {
-        runtime.run(game->entry, max_dispatches);
+        runtime.run(runtime.cpu().pc, std::numeric_limits<std::uint64_t>::max());
+        if (runtime.paused()) return mhp3rd::seam::halted();
         mhp3rd::record::finish_cut_recorder();
     } catch (const std::exception &e) {
         std::cerr << "ERROR: yokuma: " << e.what() << "\n";
-        return 1;
+        return {mhp3rd::seam::kHaltExit, 1};
     }
+    // Says which guest addresses ran without a recompiled function, so a profile can see what is worth adding to its
+    // corpus.
+    psprecomp::report_interpreter_stats();
     const std::string &reason = runtime.stop_reason();
     if (reason == mhp3rd::kStopQuitFromMenu || reason == mhp3rd::kStopWindowClosed ||
         reason == mhp3rd::kStopGameExited || reason == mhp3rd::kStopPadReplayComplete) {
         std::cout << "Stopped: " << reason << "\n";
-        return 0;
+        return {mhp3rd::seam::kHaltExit, 0};
     }
     std::cerr << "ERROR: runtime: " << reason << "\n" << mhp3rd::kernel().describe_threads() << "\n";
     runtime.report_hle_histogram();
-    return 4;
+    return {mhp3rd::seam::kHaltExit, 4};
+}
+
+extern "C" void call_game(Game *, std::uint32_t address, const std::uint32_t *args, std::uint32_t count) {
+    mhp3rd::seam::call(address, args, count);
+}
+
+extern "C" void call_original_game(Game *, std::uint32_t entry) {
+    mhp3rd::seam::call_original(entry);
+}
+
+extern "C" void finish_game(Game *game, std::uint32_t caller) {
+    game->runtime.cpu().pc = caller;
+}
+
+extern "C" std::int32_t game_thread(Game *) {
+    return psprecomp::runtime_thread_uid();
+}
+
+extern "C" std::uint64_t game_result(Game *game) {
+    const psprecomp::AllegrexContext &ctx = game->runtime.cpu();
+    return static_cast<std::uint64_t>(ctx.gpr[3]) << 32u | ctx.gpr[2];
+}
+
+extern "C" std::uint32_t game_caller(Game *) {
+    return mhp3rd::seam::caller();
 }
 
 // The network threads stop first, while everything they use still exists.
@@ -225,8 +266,14 @@ extern "C" void close_game(Game *game) {
 
 struct Host {
     int (*adhoc_server)(std::uint16_t);
-    Game *(*load)(const char *);
-    int (*run)(Game *, std::uint64_t);
+    Game *(*load)(const char *, const std::uint32_t *, std::size_t, const std::uint8_t *, std::size_t);
+    mhp3rd::seam::Halt (*run)(Game *);
+    void (*call)(Game *, std::uint32_t, const std::uint32_t *, std::uint32_t);
+    void (*call_original)(Game *, std::uint32_t);
+    void (*finish)(Game *, std::uint32_t);
+    std::int32_t (*thread)(Game *);
+    std::uint64_t (*result)(Game *);
+    std::uint32_t (*caller)(Game *);
     void (*close)(Game *);
 };
 
@@ -240,6 +287,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
     ensure_main_stack(argv);
 #endif
     mhp3rd::use_utf8_console();
-    static constexpr Host host{adhoc_server, load_game, run_game, close_game};
+    static constexpr Host host{adhoc_server, load_game, run_game, call_game, call_original_game, finish_game, game_thread, game_result,
+        game_caller, close_game};
     return yokuma_main(&host);
 }

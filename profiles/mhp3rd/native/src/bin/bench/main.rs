@@ -3,8 +3,8 @@
 //!
 //!     bench CUT.json RECORDING_DIR
 //!
-//! Each recorded guest thread runs the native code on a host thread of its own; one runs at a time, in the order of
-//! the recording. A thread runs from one crossing of the interface to the next as one segment. Before it runs, the
+//! Each recorded guest thread runs the native code on fibers of its own; one runs at a time, in the order of the
+//! recording. A thread runs from one crossing of the interface to the next as one segment. Before it runs, the
 //! bench reads the thread's events up to the next crossing: memory the original read from outside the cut's data is
 //! offered to the native code with the values the original saw; other threads' events wait until the segment is done.
 //! Compared at the end of a segment: the crossing (call into the original code with its arguments and the memory the
@@ -16,15 +16,13 @@ mod similar;
 
 use json::Json;
 use similar::Similar;
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Lines};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
+use yokuma_native::seam::{Fibers, Yield};
 
 const PAGE: u32 = 4096;
-const STACK: usize = 8 << 20;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -82,6 +80,9 @@ struct Shared {
     data: Vec<(u32, u32)>,
     /// the native code's writes outside the cut's data in the running segment
     written: BTreeMap<u32, u8>,
+    /// the arguments and results of the entry the running segment is inside
+    args: [u32; 8],
+    result: Option<(u32, u32)>,
 }
 
 static SHARED: OnceLock<Mutex<Shared>> = OnceLock::new();
@@ -91,63 +92,8 @@ fn shared() -> std::sync::MutexGuard<'static, Shared> {
 }
 
 enum Resume {
-    Enter(u32, [u32; 8]),
+    Enter(u32),
     Returned(u32, u32),
-}
-
-enum Action {
-    Call(u32, Vec<u32>),
-    /// the results the native code set, None when it set none
-    Return(Option<(u32, u32)>),
-}
-
-/// The native code's side, one per host thread.
-struct Link {
-    args: [u32; 8],
-    result: Option<(u32, u32)>,
-    resume: Receiver<Resume>,
-    actions: Sender<Action>,
-}
-
-thread_local! {
-    static LINK: RefCell<Option<Link>> = const { RefCell::new(None) };
-}
-
-fn link<R>(f: impl FnOnce(&mut Link) -> R) -> R {
-    LINK.with(|l| f(l.borrow_mut().as_mut().unwrap()))
-}
-
-fn run_entry(entry: u32, args: [u32; 8]) {
-    let saved = link(|l| std::mem::replace(&mut l.args, args));
-    let saved_result = link(|l| l.result.take());
-    yokuma_native::native_enter(entry);
-    let result = link(|l| std::mem::replace(&mut l.result, saved_result));
-    link(|l| {
-        l.args = saved;
-        l.actions.send(Action::Return(result)).unwrap()
-    });
-}
-
-/// Waits for the original code to return, running entries the recording enters meanwhile.
-fn wait_return() -> (u32, u32) {
-    loop {
-        match link(|l| l.resume.recv()) {
-            Ok(Resume::Returned(v0, v1)) => return (v0, v1),
-            Ok(Resume::Enter(entry, args)) => run_entry(entry, args),
-            Err(_) => fail("the bench stopped while native code waited"),
-        }
-    }
-}
-
-fn worker(resume: Receiver<Resume>, actions: Sender<Action>) {
-    LINK.with(|l| *l.borrow_mut() = Some(Link { args: [0; 8], result: None, resume, actions }));
-    loop {
-        match link(|l| l.resume.recv()) {
-            Ok(Resume::Enter(entry, args)) => run_entry(entry, args),
-            Ok(Resume::Returned(..)) => fail("a return for a thread that called nothing"),
-            Err(_) => return,
-        }
-    }
 }
 
 // The seam as the native code sees it (native/src/seam.rs), answered from the recording.
@@ -157,17 +103,12 @@ pub extern "C" fn seam_arg(i: u32) -> u32 {
     if i >= 8 {
         fail(&format!("argument {i} beyond t3"));
     }
-    link(|l| l.args[i as usize])
+    shared().args[i as usize]
 }
 
 #[no_mangle]
 pub extern "C" fn seam_stack_arg(_i: u32) -> u32 {
     fail("the native code reads a stack argument, which the recording does not hold")
-}
-
-#[no_mangle]
-pub extern "C" fn seam_caller() -> u32 {
-    fail("the native code asks for its caller, which the recording does not hold")
 }
 
 #[no_mangle]
@@ -182,20 +123,7 @@ pub extern "C" fn seam_vblank() -> u64 {
 
 #[no_mangle]
 pub extern "C" fn seam_set_return(v0: u32, v1: u32) {
-    link(|l| l.result = Some((v0, v1)));
-}
-
-#[no_mangle]
-pub extern "C" fn seam_call(address: u32, args: *const u32, count: u32) -> u64 {
-    let args = unsafe { std::slice::from_raw_parts(args, count as usize) }.to_vec();
-    link(|l| l.actions.send(Action::Call(address, args)).unwrap());
-    let (v0, v1) = wait_return();
-    (v1 as u64) << 32 | v0 as u64
-}
-
-#[no_mangle]
-pub extern "C" fn seam_call_original() -> u64 {
-    fail("the native code calls the original code, which the bench does not have")
+    shared().result = Some((v0, v1));
 }
 
 #[no_mangle]
@@ -204,7 +132,7 @@ pub extern "C" fn seam_ge_run(_runs: *const u32, _count: u32, _jumped: bool) {
 }
 
 #[no_mangle]
-pub extern "C" fn seam_hud_part() -> u32 {
+pub extern "C" fn seam_hud_part(_caller: u32) -> u32 {
     fail("the native code asks for the HUD part, which the bench does not have")
 }
 
@@ -251,13 +179,26 @@ pub extern "C" fn seam_write(address: u32, data: *const u8, size: u32) {
 
 /// What a thread of the recording is inside, innermost last.
 enum Open {
-    Entry([u32; 8]),
+    /// the arguments of the entry, and the results the native code set so far
+    Entry([u32; 8], Option<(u32, u32)>),
     Call,
 }
 
+#[derive(Default)]
 struct Thread {
-    resume: Sender<Resume>,
     open: Vec<Open>,
+}
+
+impl Thread {
+    fn innermost_entry(&mut self) -> (&[u32; 8], &mut Option<(u32, u32)>) {
+        match self.open.iter_mut().rev().find_map(|o| match o {
+            Open::Entry(args, result) => Some((&*args, result)),
+            Open::Call => None,
+        }) {
+            Some(entry) => entry,
+            None => fail("the thread is inside no entry"),
+        }
+    }
 }
 
 struct Events {
@@ -278,8 +219,7 @@ impl Events {
 struct Bench {
     events: Events,
     threads: HashMap<i64, Thread>,
-    actions: Receiver<Action>,
-    action_sender: Sender<Action>,
+    fibers: Fibers,
     helpers: HashSet<u32>,
     imports: HashSet<String>,
     returns: HashSet<u32>,
@@ -313,15 +253,7 @@ fn kind(e: &Json) -> &str {
 
 impl Bench {
     fn thread(&mut self, id: i64) -> &mut Thread {
-        let actions = self.action_sender.clone();
-        self.threads.entry(id).or_insert_with(|| {
-            let (resume, receive) = channel();
-            std::thread::Builder::new()
-                .stack_size(STACK)
-                .spawn(move || worker(receive, actions))
-                .unwrap_or_else(|e| fail(&format!("cannot start a thread: {e}")));
-            Thread { resume, open: Vec::new() }
-        })
+        self.threads.entry(id).or_default()
     }
 
     fn run(&mut self) {
@@ -337,8 +269,8 @@ impl Bench {
                         }
                     }
                     self.entries += 1;
-                    self.thread(id).open.push(Open::Entry(a));
-                    self.segment(id, Resume::Enter(e.at("pc").hex(), a));
+                    self.thread(id).open.push(Open::Entry(a, None));
+                    self.segment(id, Resume::Enter(e.at("pc").hex()));
                 }
                 "call_return" | "import_return" => {
                     if !matches!(self.thread(id).open.pop(), Some(Open::Call)) {
@@ -445,15 +377,29 @@ impl Bench {
             }
         }
 
-        shared().written.clear();
-        self.thread(id).resume.send(resume).unwrap();
-        let action = self.actions.recv().unwrap();
+        let (entry_args, result) = {
+            let (args, result) = self.thread(id).innermost_entry();
+            (*args, *result)
+        };
+        {
+            let mut s = shared();
+            s.written.clear();
+            s.args = entry_args;
+            s.result = result;
+        }
+        let thread = id as i32;
+        let ask = match resume {
+            Resume::Enter(entry) => self.fibers.enter(thread, entry, None),
+            Resume::Returned(v0, v1) => self.fibers.resume(thread, v0, v1),
+        };
+        let result = shared().result.take();
         SEQ.store(crossing.at("seq").num() as u64, Relaxed);
 
         // pointer arguments the recording holds at a call: the native code's writes there are compared with them
         let mut covered = Vec::new();
-        match (kind(&crossing), &action) {
-            ("call" | "import", Action::Call(target, got)) => {
+        match (kind(&crossing), &ask) {
+            (_, Yield::Original) => fail("the native code calls the original code, which the bench does not have"),
+            ("call" | "import", Yield::Call(target, got)) => {
                 let (want_target, name) = if kind(&crossing) == "call" {
                     (crossing.at("pc").hex(), crossing.at("pc").str().to_string())
                 } else {
@@ -478,11 +424,12 @@ impl Bench {
                     }
                 }
                 self.calls += 1;
+                *self.thread(id).innermost_entry().1 = result;
                 self.thread(id).open.push(Open::Call);
             }
-            ("return", Action::Return(result)) => {
+            ("return", Yield::Done) => {
                 let entry = crossing.at("pc");
-                match (self.returns.contains(&entry.hex()), *result) {
+                match (self.returns.contains(&entry.hex()), result) {
                     (true, Some((v0, _))) if v0 != crossing.at("v").arr()[0].hex() => fail(&format!(
                         "{} returns {} in the original, {v0:08x} in the native code",
                         entry.str(),
@@ -492,15 +439,15 @@ impl Bench {
                     (false, Some(_)) => fail(&format!("{} returns no value, the native code sets one", entry.str())),
                     _ => {}
                 }
-                let Some(Open::Entry(a)) = self.thread(id).open.pop() else { fail("a return from no entry") };
+                let Some(Open::Entry(a, _)) = self.thread(id).open.pop() else { fail("a return from no entry") };
                 for (reg, bytes) in crossing.at("mem").obj() {
                     if let Some(want) = bytes.bytes() {
                         compare(&format!("{} at return: {reg}", crossing.at("pc").str()), a[register(reg)], &want);
                     }
                 }
             }
-            (k, Action::Call(target, _)) => fail(&format!("the original's next crossing is a {k}, the native code calls {target:08x}")),
-            (k, Action::Return(_)) => fail(&format!("the original's next crossing is a {k}, the native code returns")),
+            (k, Yield::Call(target, _)) => fail(&format!("the original's next crossing is a {k}, the native code calls {target:08x}")),
+            (k, Yield::Done) => fail(&format!("the original's next crossing is a {k}, the native code returns")),
         }
 
         let s = shared();
@@ -563,16 +510,14 @@ fn main() {
         memory.write(lo, &vec![0; (hi - lo) as usize]);
         data.push((lo, hi));
     }
-    SHARED.set(Mutex::new(Shared { memory, data, written: BTreeMap::new() })).ok().unwrap();
+    SHARED.set(Mutex::new(Shared { memory, data, written: BTreeMap::new(), args: [0; 8], result: None })).ok().unwrap();
 
     let path = format!("{}/events.jsonl", argv[2]);
     let file = std::fs::File::open(&path).unwrap_or_else(|e| fail(&format!("cannot read {path}: {e}")));
-    let (action_sender, actions) = channel();
     let mut bench = Bench {
         events: Events { lines: BufReader::new(file).lines(), queue: VecDeque::new() },
         threads: HashMap::new(),
-        actions,
-        action_sender,
+        fibers: Fibers::default(),
         helpers: cut.at("helpers").arr().iter().map(Json::hex).collect(),
         imports: cut.at("imports").arr().iter().map(|n| n.str().to_string()).collect(),
         returns: cut.at("returns").arr().iter().map(Json::hex).collect(),

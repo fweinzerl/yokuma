@@ -976,7 +976,8 @@ if(MHP3RD_RENDERER_TESTS)
     add_dependencies(mhp3rd_renderer_ui_tests mhp3rd_shaders mhp3rd_version)
     target_sources(mhp3rd_renderer_ui_tests PRIVATE "${MHP3RD_NIDS_INC}")
     target_compile_definitions(mhp3rd_renderer_ui_tests PRIVATE MHP3RD_HAS_RENDERER=1 MHP3RD_HAS_SDL_AUDIO=1 MHP3RD_HAS_SDL=1
-        PSPRECOMP_TEST_NIDS_CSV="${PROJECT_SOURCE_DIR}/configs/nids.csv")
+        PSPRECOMP_TEST_NIDS_CSV="${PROJECT_SOURCE_DIR}/configs/nids.csv"
+        MHP3RD_TEST_FONT="${MHP3RD_PROFILE_DIR}/third_party/noto_sans_cjk_jp/NotoSansCJKjp-Regular.otf")
     target_include_directories(mhp3rd_renderer_ui_tests PRIVATE
         "${MHP3RD_PROFILE_DIR}/host" "${MHP3RD_PROFILE_DIR}/third_party"
         "${MHP3RD_PROFILE_DIR}/third_party/imgui"

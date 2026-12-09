@@ -100,6 +100,9 @@ public:
 
     void run(std::uint32_t entry, std::uint64_t max_dispatches = 10'000'000u);
     void stop(std::string reason);
+    // Ends run after the current dispatch without a stop.
+    void pause() noexcept;
+    [[nodiscard]] bool paused() const noexcept;
     [[nodiscard]] bool stopped() const noexcept;
     [[nodiscard]] const std::string &stop_reason() const noexcept;
 
@@ -330,6 +333,7 @@ private:
     std::vector<const HleFunction *> import_bindings_;
     std::filesystem::path game_root_;
     bool stopped_{};
+    bool paused_{};
     std::string stop_reason_;
     bool hle_histogram_enabled_{};
     // keep high-frequency dispatch counters completely cold unless

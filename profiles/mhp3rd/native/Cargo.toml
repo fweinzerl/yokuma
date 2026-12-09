@@ -16,5 +16,6 @@ panic = "abort"
 panic = "abort"
 
 [dependencies]
+corosensei = "0.3.4"
 etagere = "0.3.1"
 fontdue = "0.9.5"
