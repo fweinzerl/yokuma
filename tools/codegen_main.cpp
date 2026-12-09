@@ -1149,8 +1149,17 @@ std::string branch_condition(const psprecomp::DecodedInstruction &d) {
 std::string g_symbol_prefix = "recomp";
 // Profile-selected leaves must remain interceptable inside a generated unit.
 std::set<std::uint32_t> g_dispatch_targets;
+// Entries of a cut being recorded, with the cut's code ranges [start, end): every fixed call or jump into one from
+// outside the cut returns to the outer dispatcher, which the cut recorder watches, even from the same unit.
+std::map<std::uint32_t, std::vector<std::pair<std::uint32_t, std::uint32_t>>> g_dispatched_calls;
 // [start, end) of code the profile replaced with native code, left out of the corpus
 std::vector<std::pair<std::uint32_t, std::uint32_t>> g_replaced;
+
+bool dispatched_call(std::uint32_t target, std::uint32_t pc) {
+    const auto cut = g_dispatched_calls.find(target);
+    return cut != g_dispatched_calls.end() &&
+        std::ranges::none_of(cut->second, [pc](const auto &range) { return range.first <= pc && pc < range.second; });
+}
 
 std::string generated_unit_cpp_name(std::uint32_t unit) {
     std::ostringstream name;
@@ -1174,11 +1183,11 @@ std::string direct_unit_chain_expression(
         std::to_string(direct_entry_ids.at(target)) + "u, " + psprecomp::hex32(target) + "u>(ctx, &aot_mem)";
 }
 
-void emit_target(std::ostringstream &body, std::uint32_t target, const std::set<std::uint32_t> &labels,
+void emit_target(std::ostringstream &body, std::uint32_t pc, std::uint32_t target, const std::set<std::uint32_t> &labels,
     const char *indent, std::uint32_t executable_base = 0u, std::uint32_t unit_span_bytes = 0u,
     const std::map<std::uint32_t, std::uint16_t> *direct_entry_ids = nullptr,
     const std::set<std::uint32_t> *import_stubs = nullptr) {
-    if (labels.contains(target)) {
+    if (labels.contains(target) && !dispatched_call(target, pc)) {
         body << indent << "goto L_" << psprecomp::hex32(target).substr(2) << ";\n";
         return;
     }
@@ -1342,18 +1351,18 @@ std::string emit_function_source(
                     }
                     if (likely_branch) {
                         body << "    if (" << condition << ") {\n" << emit_regular(slot, pc + 4u);
-                        emit_target(body, target, function.entry_labels, "        ", function.executable_base,
+                        emit_target(body, pc, target, function.entry_labels, "        ", function.executable_base,
                             function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                         body << "    }\n";
-                        emit_target(body, fallthrough, function.entry_labels, "    ", function.executable_base,
+                        emit_target(body, pc, fallthrough, function.entry_labels, "    ", function.executable_base,
                             function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                     } else {
                         body << "    { const bool branch_taken = " << condition << ";\n"
                              << emit_regular(slot, pc + 4u) << "      if (branch_taken) {\n";
-                        emit_target(body, target, function.entry_labels, "          ", function.executable_base,
+                        emit_target(body, pc, target, function.entry_labels, "          ", function.executable_base,
                             function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                         body << "      }\n";
-                        emit_target(body, fallthrough, function.entry_labels, "      ", function.executable_base,
+                        emit_target(body, pc, fallthrough, function.entry_labels, "      ", function.executable_base,
                             function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
                         body << "    }\n";
                     }
@@ -1364,9 +1373,9 @@ std::string emit_function_source(
                     }
                     body << emit_regular(slot, pc + 4u);
                     if (decoded.kind == psprecomp::OpcodeKind::J) {
-                        emit_target(body, target, function.entry_labels, "    ", function.executable_base,
+                        emit_target(body, pc, target, function.entry_labels, "    ", function.executable_base,
                             function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
-                    } else if (function.entry_labels.contains(target)) {
+                    } else if (function.entry_labels.contains(target) && !dispatched_call(target, pc)) {
                         // Fixed same-unit JAL: the destination is already a C++
                         // label. Going through ctx.pc + LOCAL_DISPATCH needlessly
                         // re-decodes a dense entry id and burns the local-transfer
@@ -2049,6 +2058,22 @@ int main(int argc, char **argv) {
                     g_dispatch_targets.insert(static_cast<std::uint32_t>(value));
                     continue;
                 }
+                if (option == "--dispatched-call") {
+                    const std::string text = i + 1 < argc ? argv[++i] : "";
+                    const std::size_t colon = text.find(':');
+                    if (colon == std::string::npos)
+                        throw psprecomp::Error("--dispatched-call needs ADDR:START-END[,START-END...] in hex");
+                    auto &ranges = g_dispatched_calls[parse_hex(text.substr(0, colon))];
+                    for (std::size_t at = colon + 1u; at <= text.size();) {
+                        const std::size_t comma = std::min(text.find(',', at), text.size());
+                        const std::size_t dash = text.find('-', at);
+                        if (dash >= comma) throw psprecomp::Error("--dispatched-call needs START-END in hex");
+                        ranges.emplace_back(parse_hex(text.substr(at, dash - at)),
+                            parse_hex(text.substr(dash + 1u, comma - dash - 1u)));
+                        at = comma + 1u;
+                    }
+                    continue;
+                }
                 if (option == "--replaced") {
                     const std::string text = i + 1 < argc ? argv[++i] : "";
                     const std::size_t dash = text.find('-');
@@ -2065,7 +2090,8 @@ int main(int argc, char **argv) {
                 positional.size() > 1u ? static_cast<std::uint32_t>(std::stoul(positional[1], nullptr, 0)) : 0x4000u;
             if (positional.size() > 2u) {
                 std::cerr << "Usage: psp_recomp <ELF> --auto <generated_dir> [load_base_hex] [unit_span_bytes]"
-                          << " [--prefix <symbol_prefix>] [--dispatch-target <hex_address>] [--replaced <start-end>]...\n";
+                          << " [--prefix <symbol_prefix>] [--dispatch-target <hex_address>] [--dispatched-call <hex_address>:<start-end>,...]"
+                          << " [--replaced <start-end>]...\n";
                 return 2;
             }
             if (unit_span == 0u || (unit_span & 3u) != 0u)
@@ -2076,7 +2102,8 @@ int main(int argc, char **argv) {
         std::cerr << "Usage:\n"
                   << "  psp_recomp <ELF> <functions.csv> <generated_manifest.cpp>\n"
                   << "  psp_recomp <ELF> --auto <generated_dir> [load_base_hex] [unit_span_bytes]"
-                  << " [--prefix <symbol_prefix>] [--dispatch-target <hex_address>] [--replaced <start-end>]...\n";
+                  << " [--prefix <symbol_prefix>] [--dispatch-target <hex_address>] [--dispatched-call <hex_address>:<start-end>,...]"
+                  << " [--replaced <start-end>]...\n";
         return 2;
     } catch (const std::exception &e) {
         std::cerr << "psp_recomp error: " << e.what() << "\n";
