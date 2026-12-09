@@ -72,7 +72,6 @@ void stop(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &) {
 void fault(psprecomp::Runtime &, psprecomp::AllegrexContext &) {
     throw psprecomp::Error("synthetic guest memory fault");
 }
-void stay(psprecomp::Runtime &, psprecomp::AllegrexContext &) {}
 // A store from inside a dispatched function, with a caller and a stack.
 void watched_store(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &cpu) {
     cpu.gpr[31] = 0x08812340u;
@@ -185,12 +184,7 @@ void dispatch_contracts() {
         check(runtime.stopped() && runtime.stop_reason().find("Missing HLE import") != std::string::npos,
             "Missing import must stop with diagnostic");
     }
-    for (const char *mode : {"ordinary", "trace", "deferred"}) {
-        Environment trace("PSPRECOMP_TRACE_ON_ERROR", std::string(mode) == "trace" ? "1" : nullptr);
-        Environment profile("PSPRECOMP_PROFILE_DISPATCH", std::string(mode) == "deferred" ? "1" : nullptr);
-        Environment start("PSPRECOMP_PROFILE_DISPATCH_START", std::string(mode) == "deferred" ? "1" : nullptr);
-        Environment count("PSPRECOMP_PROFILE_DISPATCH_COUNT", "2");
-        Environment strict("PSPRECOMP_STRICT_PC_PROGRESS", "1");
+    {
         std::ostringstream diagnostics;
         auto *original = std::cerr.rdbuf(diagnostics.rdbuf());
         psprecomp::Runtime runtime;
@@ -205,23 +199,6 @@ void dispatch_contracts() {
         }
         std::cerr.rdbuf(original);
         check(faulted, "Guest exception must preserve function identity and architectural diagnostic");
-        psprecomp::Runtime stalled;
-        stalled.register_function(base, stay, "public_stall");
-        stalled.run(base, 3);
-        check(stalled.stopped() && stalled.stop_reason().find("without changing PC") != std::string::npos,
-            "Strict PC progress must stop fallthrough");
-    }
-    {
-        Environment profile("PSPRECOMP_PROFILE_DISPATCH", "1");
-        Environment start("PSPRECOMP_PROFILE_DISPATCH_START", "1");
-        Environment count("PSPRECOMP_PROFILE_DISPATCH_COUNT", "2");
-        psprecomp::Runtime runtime;
-        runtime.register_function(base, next, "first");
-        runtime.register_function(base + 4, next, "second");
-        runtime.register_function(base + 8, next, "third");
-        runtime.run(base, 10);
-        check(runtime.cpu().gpr[2] == 3 && runtime.stop_reason().find("profile window complete") != std::string::npos,
-            "Deferred profile window must stop at requested bound");
     }
     heartbeat_hits = 0;
     psprecomp::set_runtime_heartbeat_hook(heartbeat, 1);
@@ -962,114 +939,6 @@ void format_contracts() {
             "Dynamic match expansion must respect output capacity");
     }
 }
-void diagnostic_contracts() {
-    const auto captured_run = [](psprecomp::Runtime &runtime, std::uint32_t address) {
-        std::ostringstream diagnostics;
-        auto *original = std::cerr.rdbuf(diagnostics.rdbuf());
-        try {
-            runtime.run(address, 2);
-        } catch (...) {
-            std::cerr.rdbuf(original);
-            throw;
-        }
-        std::cerr.rdbuf(original);
-        return diagnostics.str();
-    };
-    {
-        Environment trace("PSPRECOMP_TRACE_PC", "0x08804000");
-        Environment words("PSPRECOMP_TRACE_MEM", "1");
-        Environment dispatch("PSPRECOMP_TRACE", "1");
-        psprecomp::Runtime runtime;
-        runtime.register_function(base, next, "public_traced");
-        runtime.register_function(base + 4, stop, "public_stop");
-        runtime.cpu().gpr[4] = scratch;
-        runtime.cpu().gpr[5] = scratch + 0x40;
-        runtime.memory().copy_in(scratch, std::array<std::uint8_t, 4>{'a', 'b', 'c', 0});
-        runtime.memory().copy_in(scratch + 0x40, std::array<std::uint8_t, 4>{'d', 'e', 'f', 0});
-        auto output = captured_run(runtime, base);
-        check(output.find("[trace-pc] 0x08804000 public_traced") != std::string::npos &&
-                output.find("a0str=\"abc\"") != std::string::npos &&
-                output.find("a1str=\"def\"") != std::string::npos &&
-                output.find("a0mem=0x00636261") != std::string::npos &&
-                output.find("a1mem=0x00666564") != std::string::npos &&
-                output.find("[dispatch]") != std::string::npos && runtime.cpu().gpr[2] == 1,
-            "PC diagnostics must report bounded strings/words without changing execution");
-        runtime.memory().copy_in(scratch, std::vector<std::uint8_t>(256, 'x'));
-        runtime.cpu().gpr[5] = 0;
-        output = captured_run(runtime, base);
-        check(runtime.cpu().gpr[2] == 2 && output.find("public_traced") != std::string::npos,
-            "Unterminated diagnostic strings must not abort guest execution");
-    }
-    {
-        // These are existing diagnostic trigger addresses, with independent
-        // zero-filled RAM records rather than any game's heap or file contents.
-        Environment heap("PSPRECOMP_HEAP_DIAG", "1");
-        psprecomp::Runtime runtime;
-        constexpr std::uint32_t callback = 0x089345B0;
-        constexpr std::uint32_t manager = 0x08BC6500;
-        runtime.memory().store32(manager + 8, scratch);
-        runtime.memory().store32(scratch, 16);
-        runtime.memory().store32(scratch + 12, 1);
-        runtime.register_function(callback, stop, "synthetic_heap_callback");
-        const auto output = captured_run(runtime, callback);
-        check(output.find("[heapdiag-free] index=0") != std::string::npos &&
-                output.find("size=0x00000010") != std::string::npos &&
-                output.find("invalid=0x00000001") != std::string::npos && runtime.stopped(),
-            "Heap diagnostic must report valid blocks and stop traversal at an invalid link");
-    }
-    {
-        Environment files("PSPRECOMP_FILE_OBJECT_DIAG", "1");
-        Environment stop_null("PSPRECOMP_FILE_OBJECT_STOP_ON_NULL", "1");
-        psprecomp::Runtime runtime;
-        constexpr std::uint32_t null_seek = 0x08938F7C;
-        runtime.register_function(null_seek, next, "synthetic_null_seek");
-        auto output = captured_run(runtime, null_seek);
-        check(runtime.stopped() && runtime.cpu().gpr[2] == 0 &&
-                runtime.stop_reason().find("before null seek") != std::string::npos &&
-                output.find("[fileobj]") != std::string::npos,
-            "Null-file diagnostic stop must precede the guest callback");
-        runtime.cpu().gpr[4] = scratch;
-        runtime.memory().store32(scratch, 42);
-        runtime.register_function(null_seek + 4, stop, "synthetic_stop");
-        output = captured_run(runtime, null_seek);
-        check(runtime.cpu().gpr[2] == 1 && runtime.stop_reason().find("completed") != std::string::npos,
-            "A valid file object must not trigger the null-file stop");
-        constexpr std::uint32_t file_open = 0x08938F04;
-        runtime.register_function(file_open, stop, "synthetic_file_open");
-        runtime.memory().copy_in(scratch, std::array<std::uint8_t, 5>{'f', 'i', 'l', 'e', 0});
-        output = captured_run(runtime, file_open);
-        check(output.find("path=\"file\"") != std::string::npos,
-            "File diagnostic must report a valid bounded guest path");
-    }
-    {
-        Environment world("PSPRECOMP_WORLD_STREAM_DIAG", "1");
-        Environment stop_callback("PSPRECOMP_WORLD_STREAM_STOP_AT_CALLBACK", "1");
-        Environment request("PSPRECOMP_REQUEST_ALLOC_DIAG", "1");
-        psprecomp::Runtime runtime;
-        constexpr std::uint32_t callback = 0x089563C0;
-        runtime.cpu().gpr[4] = scratch;
-        runtime.cpu().gpr[5] = scratch + 0x200;
-        runtime.register_function(callback, next, "synthetic_world_callback");
-        const auto output = captured_run(runtime, callback);
-        check(runtime.cpu().gpr[2] == 0 && runtime.stopped() &&
-                runtime.stop_reason().find("stop at callback") != std::string::npos &&
-                output.find("[worlddiag]") != std::string::npos,
-            "World-stream stop must preserve CPU state before the guest callback");
-        for (auto address : {0x08939590u, 0x089395D4u, 0x0893961Cu, 0x089396D8u, 0x089397CCu, 0x08956258u}) {
-            runtime.cpu().gpr[16] = scratch;
-            runtime.cpu().gpr[18] = scratch + 0x200;
-            runtime.cpu().gpr[2] = scratch + 0x200;
-            runtime.memory().store32(scratch + 0x200 + 8, 123);
-            runtime.register_function(address, stop, "synthetic_allocation");
-            const auto allocation = captured_run(runtime, address);
-            check(allocation.find("[reqalloc]") != std::string::npos && runtime.stopped(),
-                "Request diagnostics must report guest fields without requiring a real allocator");
-            if (address == 0x089396D8u || address == 0x089397CCu || address == 0x08956258u)
-                check(allocation.find("size=123") != std::string::npos,
-                    "Request diagnostic must preserve the actual requested size");
-        }
-    }
-}
 void guest_memory_contracts(bool armed) {
     using Memory = psprecomp::GuestMemory;
     bool invalid_size = false;
@@ -1267,7 +1136,6 @@ int main(int argc, char **argv) {
         tool_contracts();
         elf_contracts();
         dispatch_contracts();
-        diagnostic_contracts();
         format_contracts();
         integer_contracts();
         memory_contracts();

@@ -226,7 +226,6 @@ public:
         }
 #if !defined(PSPRECOMP_AOT_PRODUCTION_FASTPATHS)
         if (track_dispatch_counters_) {
-            ++chained_dispatches_;
             ++dispatch_work_count_;
         }
 #endif
@@ -325,7 +324,6 @@ private:
     // beginning of each outer Runtime dispatch.
     bool chain_context_invalidated_{};
     std::uint64_t dispatches_since_import_{};
-    std::uint64_t chained_dispatches_{};
     std::uint64_t dispatch_work_count_{};
     std::unordered_map<std::string, HleLibrary, TransparentStringHash, std::equal_to<>> hle_;
     std::unordered_map<std::uint32_t, NativeFastPath> native_fast_paths_;
