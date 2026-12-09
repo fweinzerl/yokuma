@@ -179,6 +179,12 @@ std::uint32_t seam_arg(std::uint32_t i) {
     return context().gpr[4u + i];
 }
 
+std::uint32_t seam_stack_arg(std::uint32_t i) {
+    std::uint32_t word;
+    std::memcpy(&word, mhp3rd::seam::guest(context().gpr[29] + 4u * i, 4u), sizeof(word));
+    return word;
+}
+
 std::uint32_t seam_caller() {
     context();
     return mhp3rd::seam::seam().current->ra;
@@ -186,6 +192,11 @@ std::uint32_t seam_caller() {
 
 std::uint64_t seam_vblank() {
     return mhp3rd::kernel().vblank_count();
+}
+
+std::uint64_t seam_flips() {
+    mhp3rd::seam::context();
+    return mhp3rd::native_flips();
 }
 
 void seam_set_return(std::uint32_t v0, std::uint32_t v1) {
@@ -226,16 +237,49 @@ void seam_ge_run(const std::uint32_t *runs, std::uint32_t count, bool jumped) {
     }
 }
 
-void seam_packet_filed(std::uint32_t packet) {
+std::uint32_t seam_hud_part() {
+    psprecomp::AllegrexContext calling = mhp3rd::seam::context();
+    calling.gpr[31] = mhp3rd::seam::seam().current->ra;
+    return static_cast<std::uint32_t>(mhp3rd::gpu::hud::classify(*mhp3rd::seam::seam().runtime, calling));
+}
+
+void seam_packet_filed(std::uint32_t packet, std::uint32_t part) {
     psprecomp::AllegrexContext filing = mhp3rd::seam::context();
     filing.gpr[5] = packet;
-    filing.gpr[31] = mhp3rd::seam::seam().current->ra;
-    mhp3rd::gpu::hud::file_packet(*mhp3rd::seam::seam().runtime, filing);
+    mhp3rd::gpu::hud::file_packet(filing, static_cast<mhp3rd::gpu::hud::Part>(part));
 }
 
 void seam_write(std::uint32_t address, const std::uint8_t *in, std::uint32_t size) {
     if (mhp3rd::seam::seam().trace) std::cout << "[seam] write " << psprecomp::hex32(address) << " " << size << "\n";
     std::memcpy(mhp3rd::seam::guest(address, size), in, size);
+}
+
+std::uint32_t seam_ui_scale() {
+    mhp3rd::seam::context();
+    return mhp3rd::native_ui_scale();
+}
+
+void seam_atlas_upload(std::uint32_t page, std::uint32_t x, std::uint32_t y, std::uint32_t width, std::uint32_t height,
+    const std::uint8_t *pixels) {
+    mhp3rd::seam::context();
+    constexpr std::uint32_t kSize = mhp3rd::seam::kAtlasPageSize;
+    if (page >= mhp3rd::seam::kAtlasMaxPages || width == 0u || height == 0u || x >= kSize || y >= kSize ||
+        width > kSize - x || height > kSize - y || pixels == nullptr)
+        mhp3rd::seam::fail("atlas upload of " + std::to_string(width) + "x" + std::to_string(height) + " at " +
+            std::to_string(x) + "," + std::to_string(y) + " in page " + std::to_string(page));
+    mhp3rd::native_atlas_upload(page, x, y, width, height, pixels);
+}
+
+void seam_quads(std::uint32_t page, const SeamQuad *quads, std::uint32_t count, std::uint32_t part) {
+    mhp3rd::seam::context();
+    if (mhp3rd::seam::seam().trace) std::cout << "[seam] quads " << count << " page " << page << " part " << part << "\n";
+    if (page >= mhp3rd::seam::kAtlasMaxPages || count == 0u || quads == nullptr)
+        mhp3rd::seam::fail("quads of " + std::to_string(count) + " in page " + std::to_string(page));
+    try {
+        mhp3rd::native_quads(*mhp3rd::seam::seam().runtime, page, static_cast<std::uint8_t>(part), {quads, count});
+    } catch (const std::exception &error) {
+        mhp3rd::seam::fail(error.what());
+    }
 }
 
 }

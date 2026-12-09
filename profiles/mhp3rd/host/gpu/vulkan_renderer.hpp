@@ -190,6 +190,13 @@ public:
     void upload_frame(std::uint32_t display_address, const std::uint8_t *pixels, std::uint32_t width,
         std::uint32_t height, std::uint32_t stride);
 
+    // The renderer's pixels per PSP pixel of the 2D interface, 1 to 4.
+    [[nodiscard]] std::uint32_t ui_scale() const;
+    // The native glyph atlas (seam/seam.hpp): writes a rectangle of 8-bit coverage into atlas page `page`, which
+    // a DrawCall with that atlas_page samples; the page is made on its first upload.
+    void upload_atlas(std::uint32_t page, std::uint32_t x, std::uint32_t y, std::uint32_t width, std::uint32_t height,
+        const std::uint8_t *coverage);
+
     // Writes the last rendered frame as a BMP; returns false if it could not be
     // read back. Used for screenshots without touching the window system.
     bool capture_frame(const std::filesystem::path &path);

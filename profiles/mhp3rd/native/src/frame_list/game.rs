@@ -2,7 +2,7 @@
 //! files into buckets and the game code a frame calls. Everything that only keeps the original code working lives
 //! here; it shrinks as that code becomes native.
 
-use super::Packet;
+use super::Part;
 use crate::seam;
 use crate::seam::{read_u32, read_u8, write_u32};
 
@@ -197,19 +197,43 @@ pub(super) fn flip() {
     }
 }
 
-/// Draws the frame's parts and the game's end of a frame.
-pub(super) fn draw(mut parts: Vec<[u32; 2]>) {
-    parts.push([END_LIST, 0]);
-    seam::ge_run(&parts, true);
+/// Draws the frame's parts and the game's end of a frame; consecutive GE packets run as one list.
+pub(super) fn draw(parts: Vec<Part>) {
+    let mut run = Vec::new();
+    for part in parts {
+        match part {
+            Part::Packet(packet) => run.push(packet),
+            Part::Quads(page, group, quads) => {
+                if !run.is_empty() {
+                    seam::ge_run(&run, true);
+                    run.clear();
+                }
+                seam::quads(page, &quads, group);
+            }
+        }
+    }
+    run.push([END_LIST, 0]);
+    seam::ge_run(&run, true);
+}
+
+/// The HUD part packets are filed with while `filed_as` runs, instead of the one the guest's call stack gives.
+static FILED_AS: std::sync::Mutex<Option<u8>> = std::sync::Mutex::new(None);
+
+/// Runs `f`, whose packets belong to HUD part `part`.
+pub fn filed_as<R>(part: u8, f: impl FnOnce() -> R) -> R {
+    *FILED_AS.lock().unwrap() = Some(part);
+    let result = f();
+    *FILED_AS.lock().unwrap() = None;
+    result
 }
 
 fn file(packet: u32, words: u32, bucket: u32) {
     if bucket >= BUCKETS || (words as i32) < LINK_WORDS as i32 {
         fail(&format!("packet {packet:08x} of {} words into bucket {bucket}", words as i32));
     }
-    seam::packet_filed(packet);
-    let packet = Packet { layer: bucket as u8, start: packet, end: packet + 4 * (words - LINK_WORDS) };
-    super::file(packet);
+    let part = (*FILED_AS.lock().unwrap()).unwrap_or_else(seam::hud_part);
+    seam::packet_filed(packet, part);
+    super::file(bucket as u8, Part::Packet([packet, packet + 4 * (words - LINK_WORDS)]));
 }
 
 fn copy(source: u32, words: u32, bucket: u32) -> bool {

@@ -25,17 +25,4 @@ private:
     std::map<std::uint32_t, Packet> packets_;
 };
 
-// Glyphs/icons are emitted after their original caller returns. Ownership
-// lasts until a queue is emptied and its entries are reused.
-class QueueTags {
-public:
-    void update(std::uint32_t begin, std::uint32_t stride, std::uint32_t capacity, std::uint8_t &known,
-        std::uint8_t count, Part part);
-    [[nodiscard]] Part at(std::uint32_t entry) const;
-    void clear();
-
-private:
-    std::map<std::uint32_t, Part> entries_;
-};
-
 } // namespace mhp3rd::gpu::hud

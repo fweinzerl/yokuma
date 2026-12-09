@@ -16,6 +16,7 @@
 #include "device_report.hpp"
 
 #include "install/game_identity.hpp"
+#include "seam/seam.hpp"
 #include "install/user_data.hpp"
 #include "platform/utf8_path.hpp"
 
@@ -674,9 +675,8 @@ struct VulkanRenderer::Impl {
         // texture is not decoded again for every draw.
         std::uint64_t set_retry{};
     };
-    // Sharper copies of 2D textures (ui_textures.hpp), by texture key, mode
-    // and scale: the glyph atlas drawn again at the internal resolution, or a
-    // texture doubled with MMPX. A null descriptor remembers that there is
+    // Sharper copies of 2D textures (ui_textures.hpp), by texture key and
+    // scale, doubled with MMPX. A null descriptor remembers that there is
     // none, so it is not tried again.
     std::unordered_map<std::uint64_t, Texture> ui_copies;
     std::unique_ptr<ui::Upscaler> upscaler;                         // made the first time MMPX is on
@@ -1632,6 +1632,8 @@ struct VulkanRenderer::Impl {
     void submit_frame();
 
     Texture white_texture{};
+    // The native glyph atlas's pages (seam/seam.hpp), made on their first upload and kept.
+    std::array<Texture, seam::kAtlasMaxPages> atlas_pages{};
     std::map<std::uint64_t, Texture> textures;
     // HD texture pack (texture_pack.hpp). `pack` is null while the setting
     // is off or no pack is installed; turning the setting on or off takes
@@ -2007,8 +2009,10 @@ struct VulkanRenderer::Impl {
             log_line("[render] " + error + "; drawn without it (" + std::to_string(descriptor_failures) + " so far)");
     }
     // Copies pixels into a texture's image: ahead of the frame's commands
-    // while one is recorded, else at once (waiting for the queue).
-    void upload_texture(VkImage image, std::uint32_t width, std::uint32_t height, const std::uint32_t *pixels);
+    // while one is recorded, else at once (waiting for the queue); `at_once` always waits. The rectangle goes to
+    // (x, y) of an image in layout `from`, which UNDEFINED discards the pixels of.
+    void upload_texture(VkImage image, std::uint32_t width, std::uint32_t height, const std::uint32_t *pixels,
+        std::int32_t x = 0, std::int32_t y = 0, bool at_once = false, VkImageLayout from = VK_IMAGE_LAYOUT_UNDEFINED);
     void destroy_texture(Texture &texture);
 };
 
@@ -2175,6 +2179,11 @@ bool VulkanRenderer::initialize(const RendererConfig &config, std::string &error
     }
     SDL_WindowFlags window_flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
     if (player.fullscreen) window_flags |= SDL_WINDOW_FULLSCREEN;
+    if (std::getenv("MHP3RD_NO_FOCUS") != nullptr) {
+        // Window managers such as xfwm raise a new window even when it takes no focus; a minimised one stays out of the way.
+        window_flags |= SDL_WINDOW_NOT_FOCUSABLE | SDL_WINDOW_MINIMIZED;
+        SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
+    }
     impl.window = SDL_CreateWindow(config.title.c_str(), static_cast<int>(kPspWidth * window_scale),
         static_cast<int>(kPspHeight * window_scale), window_flags);
     if (impl.window == nullptr) {
@@ -3544,22 +3553,23 @@ bool VulkanRenderer::Impl::attach_descriptor(Texture &texture) {
     return true;
 }
 
-void VulkanRenderer::Impl::upload_texture(
-    VkImage image, std::uint32_t width, std::uint32_t height, const std::uint32_t *pixels) {
+void VulkanRenderer::Impl::upload_texture(VkImage image, std::uint32_t width, std::uint32_t height,
+    const std::uint32_t *pixels, std::int32_t x, std::int32_t y, bool at_once, VkImageLayout from) {
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(width) * height * 4u;
     VkBuffer ring_buffer{};
     VkDeviceSize ring_offset = 0u;
-    if (recording && async_uploads() && stage_upload(pixels, bytes, ring_buffer, ring_offset)) {
+    if (recording && !at_once && async_uploads() && stage_upload(pixels, bytes, ring_buffer, ring_offset)) {
         if (!frame_uploads_open) {
             VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
             vkBeginCommandBuffer(frame_uploads, &begin);
             frame_uploads_open = true;
         }
-        transition(frame_uploads, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        transition(frame_uploads, image, from, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy copy{};
         copy.bufferOffset = ring_offset;
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u};
+        copy.imageOffset = {x, y, 0};
         copy.imageExtent = {width, height, 1u};
         vkCmdCopyBufferToImage(frame_uploads, ring_buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &copy);
         // The barrier's second scope covers the frame's commands, submitted
@@ -3623,9 +3633,10 @@ void VulkanRenderer::Impl::upload_texture(
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vkBeginCommandBuffer(commands, &begin);
-        transition(commands, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        transition(commands, image, from, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy copy{};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u};
+        copy.imageOffset = {x, y, 0};
         copy.imageExtent = {width, height, 1u};
         vkCmdCopyBufferToImage(commands, staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &copy);
         transition(commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -3936,12 +3947,9 @@ VkDescriptorSet VulkanRenderer::Impl::ui_copy(const GuestMemory &memory, const D
     const std::uint32_t scale = ui_scale();
     if (scale < 2u) return VK_NULL_HANDLE;
     const TextureState &state = call.texture;
-    const bool glyphs = player.crisp_text && ui::is_glyph_page(state);
-    const bool mmpx =
-        !glyphs && player.ui_textures == settings::UiTextures::Mmpx && state.width <= 512u && state.height <= 512u;
-    if (!glyphs && !mmpx) return VK_NULL_HANDLE;
-    const std::uint64_t key = texture.key ^ (static_cast<std::uint64_t>(scale) << 56u) ^
-        (glyphs ? 0x5A00000000000000ull : 0xA500000000000000ull);
+    if (player.ui_textures != settings::UiTextures::Mmpx || state.width > 512u || state.height > 512u)
+        return VK_NULL_HANDLE;
+    const std::uint64_t key = texture.key ^ (static_cast<std::uint64_t>(scale) << 56u) ^ 0xA500000000000000ull;
     if (const auto found = ui_copies.find(key); found != ui_copies.end()) {
         found->second.last_used = texture_clock;
         return found->second.descriptor;
@@ -3968,36 +3976,22 @@ VkDescriptorSet VulkanRenderer::Impl::ui_copy(const GuestMemory &memory, const D
         ui_copy_sizes.erase(oldest->first);
         ui_copies.erase(oldest);
     }
-    const auto start = std::chrono::steady_clock::now();
     std::vector<std::uint32_t> pixels;
     std::uint32_t width = 0u, height = 0u;
-    bool made = false;
     double milliseconds = 0.0;
-    if (glyphs) {
-        ui::GlyphPageReport report;
-        made = ui::glyph_page(memory, state, static_cast<int>(scale), pixels, report);
-        width = height = 256u * scale;
-        milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        static const bool trace = std::getenv("MHP3RD_TRACE_UI") != nullptr;
-        if (trace || (!made && report.cells != 0u))
-            std::cout << "[ui] glyph page 0x" << std::hex << state.address << std::dec << " x" << scale << ": "
-                      << report.redrawn << " of " << report.cells << " cells drawn again, " << report.mismatched
-                      << " differ" << (made ? "" : "; left as it is") << "\n";
-    } else {
-        // Made on the upscaler's thread; the original is drawn until then.
-        if (!upscaler) upscaler = std::make_unique<ui::Upscaler>();
-        if (!upscaler->pending(key)) {
-            // Twice for 4x, once for 2x and 3x, and once only for textures
-            // larger than 256 texels; sharp bilinear does the rest.
-            const std::uint32_t most = std::max(state.width, state.height) > 256u ? 2u : 4u;
-            std::uint32_t doublings = 0u;
-            for (std::uint32_t doubled = 1u; doubled * 2u <= std::min(scale, most); doubled *= 2u) ++doublings;
-            if (upscaler->submit(key, memory, state, doublings)) return VK_NULL_HANDLE;
-        } else if (!upscaler->take(key, pixels, width, height, milliseconds)) {
-            return VK_NULL_HANDLE;
-        }
-        made = !pixels.empty();
+    // Made on the upscaler's thread; the original is drawn until then.
+    if (!upscaler) upscaler = std::make_unique<ui::Upscaler>();
+    if (!upscaler->pending(key)) {
+        // Twice for 4x, once for 2x and 3x, and once only for textures
+        // larger than 256 texels; sharp bilinear does the rest.
+        const std::uint32_t most = std::max(state.width, state.height) > 256u ? 2u : 4u;
+        std::uint32_t doublings = 0u;
+        for (std::uint32_t doubled = 1u; doubled * 2u <= std::min(scale, most); doubled *= 2u) ++doublings;
+        if (upscaler->submit(key, memory, state, doublings)) return VK_NULL_HANDLE;
+    } else if (!upscaler->take(key, pixels, width, height, milliseconds)) {
+        return VK_NULL_HANDLE;
     }
+    bool made = !pixels.empty();
     Texture copy{};
     if (made) {
         // Without a set for it the original is drawn, and this copy is not
@@ -4011,7 +4005,7 @@ VkDescriptorSet VulkanRenderer::Impl::ui_copy(const GuestMemory &memory, const D
         }
         static const bool trace = std::getenv("MHP3RD_TRACE_UI") != nullptr;
         if (trace)
-            std::cout << "[ui] " << (glyphs ? "glyphs" : "mmpx") << " 0x" << std::hex << state.address << std::dec
+            std::cout << "[ui] mmpx 0x" << std::hex << state.address << std::dec
                       << " " << state.width << "x" << state.height << " -> " << width << "x" << height << " in "
                       << milliseconds << " ms\n";
     }
@@ -5916,6 +5910,7 @@ void VulkanRenderer::set_sharp_textures(bool sharp) {
         vkUpdateDescriptorSets(impl.device, 1u, &write, 0u, nullptr);
     };
     rewrite(impl.white_texture);
+    for (Impl::Texture &page : impl.atlas_pages) rewrite(page);
     for (auto &[key, texture] : impl.textures) rewrite(texture);
     impl.replacements.set_sharp(sharp);
     for (auto &[address, target] : impl.targets) {
@@ -5997,8 +5992,7 @@ bool VulkanRenderer::initialize_ui(std::string &error) {
     info.QueueFamily = impl.queue_family;
     info.Queue = impl.queue;
     // One set per interface texture: the font atlas (which ImGui may make
-    // again, the old one kept until its frames are done), the font menu's
-    // preview and one preview per mod. Eight, ImGui's least, is too few for
+    // again, the old one kept until its frames are done) and one preview per mod. Eight, ImGui's least, is too few for
     // a player with several mods, and a phone's driver keeps to the number.
     info.DescriptorPoolSize = 256u;
     // ImGui draws on without a set it could not have; the log says so.
@@ -6136,6 +6130,33 @@ void VulkanRenderer::begin_frame() {
     impl.forget_bindings();
     impl.pass_active = false;
     impl.recording = true;
+}
+
+std::uint32_t VulkanRenderer::ui_scale() const {
+    return impl_->ui_scale();
+}
+
+void VulkanRenderer::upload_atlas(std::uint32_t page, std::uint32_t x, std::uint32_t y, std::uint32_t width,
+    std::uint32_t height, const std::uint8_t *coverage) {
+    Impl &impl = *impl_;
+    if (!impl.ready) return;
+    constexpr std::uint32_t kSize = seam::kAtlasPageSize;
+    Impl::Texture &texture = impl.atlas_pages.at(page);
+    if (texture.image == VK_NULL_HANDLE) {
+        texture = impl.create_texture_image(kSize, kSize);
+        if (texture.image == VK_NULL_HANDLE || texture.descriptor == VK_NULL_HANDLE) {
+            std::cerr << "ERROR: renderer: no texture for atlas page " << page << "\n";
+            std::exit(1);
+        }
+        const std::vector<std::uint32_t> blank(static_cast<std::size_t>(kSize) * kSize);
+        impl.upload_texture(texture.image, kSize, kSize, blank.data(), 0, 0, true);
+    }
+    // White with the coverage as alpha.
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * height);
+    for (std::size_t i = 0; i < pixels.size(); ++i)
+        pixels[i] = 0x00FFFFFFu | static_cast<std::uint32_t>(coverage[i]) << 24u;
+    impl.upload_texture(texture.image, width, height, pixels.data(), static_cast<std::int32_t>(x),
+        static_cast<std::int32_t>(y), false, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 void VulkanRenderer::upload_frame(std::uint32_t display_address, const std::uint8_t *pixels, std::uint32_t width,
@@ -6278,7 +6299,8 @@ void VulkanRenderer::submit(const DrawCall &call, const GuestMemory &memory) {
     // While the game's HUD is hidden, its draws are left out (game_hud.hpp);
     // the GE state they were made with was already set, so nothing else
     // changes.
-    if (call.through && hud::hides(call.command_address, call.call_return)) return;
+    if (call.through && (call.hud_part != 0u ? hud::active() : hud::hides(call.command_address, call.call_return)))
+        return;
 
     // Everything becomes a triangle list; sprites expand to two triangles.
     impl.scratch.clear();
@@ -6761,7 +6783,7 @@ void VulkanRenderer::submit(const DrawCall &call, const GuestMemory &memory) {
     // offscreen pictures, the world and other menus keep their coordinates.
     hud::Transform hud_transform;
     if (call.through && !call.clear_mode && impl.shows(call.target.color_address)) {
-        const hud::Part part = hud::part(call.command_address, call.call_return);
+        const hud::Part part = hud::part(call.hud_part, call.command_address, call.call_return);
         hud_transform = hud::transform(settings::current().hud, part, fitted ? fit_x : 1.0f, fitted ? fit_y : 1.0f);
         if (!hud_transform.identity())
             for (GpuVertex &vertex : impl.scratch) hud_transform.point(vertex.x, vertex.y);
@@ -6930,6 +6952,13 @@ void VulkanRenderer::submit(const DrawCall &call, const GuestMemory &memory) {
                 uv[1] * height / static_cast<float>(kPspHeight),
                 (uv[2] * width + static_cast<float>(source.x)) / static_cast<float>(kPspWidth),
                 (uv[3] * height + static_cast<float>(source.y)) / static_cast<float>(kPspHeight)};
+        } else if (call.atlas_page >= 0) {
+            texture_descriptor = impl.atlas_pages.at(call.atlas_page).descriptor;
+            texture_opaque = false;
+            if (texture_descriptor == VK_NULL_HANDLE) {
+                std::cerr << "ERROR: renderer: quads from atlas page " << call.atlas_page << ", which has no texture\n";
+                std::exit(1);
+            }
         } else {
             texture_descriptor = impl.texture_descriptor(memory, call, texture_opaque);
             // The 2D interface's textures sampled sharp bilinear (ge.frag),
@@ -8515,6 +8544,7 @@ void VulkanRenderer::shutdown() {
     impl.pack.reset();
     impl.dumper.reset();
     impl.destroy_texture(impl.white_texture);
+    for (Impl::Texture &page : impl.atlas_pages) impl.destroy_texture(page);
     for (Impl::Staging &staging : impl.overlay_staging) {
         if (staging.mapped != nullptr) vkUnmapMemory(impl.device, staging.memory);
         vkDestroyBuffer(impl.device, staging.buffer, nullptr);

@@ -36,11 +36,7 @@ static void *test_clear(void *pointer, int value, std::size_t size) {
 #define STBTT_memcpy memcpy
 #define STBTT_memset test_clear
 #define STB_TRUETYPE_IMPLEMENTATION
-#ifdef TEST_IMGUI_STB
 #include "imstb_truetype.h"
-#else
-#include "stb_truetype.h"
-#endif
 
 static void require(bool condition, const char *message) {
     if (!condition) throw std::runtime_error(message);

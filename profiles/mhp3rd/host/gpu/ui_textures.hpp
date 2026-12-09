@@ -18,39 +18,6 @@
 // changes what the game reads; only the pictures the renderer samples.
 namespace mhp3rd::gpu::ui {
 
-// The game's glyph atlas (traced with MHP3RD_TRACE_FONT and
-// MHP3RD_TRACE_SPRITES in the village, the Guild Hall and a quest): the
-// object sceLibFont's caller keeps its glyphs in (fonts::game_atlas) holds, at
-// +22168, a u16 atlas cell per character code (0xFFFF: none), and from
-// +0x29700 eight 256x256 CLUT4 pages, swizzled, right after the 20x20 buffer each glyph
-// is drawn into (+0x29630, 200 bytes). A page holds 12 x 11 cells, 20 texels
-// wide and 22 apart vertically, numbered along rows; cell n is on page n / 132.
-inline constexpr std::uint32_t kCodeToCell = 22168u;
-inline constexpr std::uint32_t kCodeToCellEntries = 0xFFF0u;
-inline constexpr std::uint32_t kAtlasPages = 0x29700u;
-inline constexpr std::uint32_t kAtlasPageBytes = 0x8000u;
-inline constexpr std::uint32_t kAtlasPageCount = 8u;
-inline constexpr std::uint32_t kCellsPerRow = 12u;
-inline constexpr std::uint32_t kCellsPerPage = 132u;
-inline constexpr std::uint32_t kCellWidth = 20u;
-inline constexpr std::uint32_t kCellPitch = 22u;
-
-// Whether `texture` is one of the atlas's pages as the game draws them.
-[[nodiscard]] bool is_glyph_page(const TextureState &texture);
-
-// A page of the atlas drawn `scale` times as large, RGBA8 through the page's
-// own palette: each cell whose character is known is its glyph drawn again
-// at that size (fonts::glyph_cell); every other texel is the page's own,
-// repeated. False when the page does not look like the atlas: more than a
-// few of its known cells differ from their glyphs drawn again at scale 1.
-struct GlyphPageReport {
-    std::uint32_t cells{};   // cells with a known character
-    std::uint32_t redrawn{}; // of those, drawn again
-    std::uint32_t mismatched{};
-};
-bool glyph_page(const GuestMemory &memory, const TextureState &texture, int scale, std::vector<std::uint32_t> &out,
-    GlyphPageReport &report);
-
 // MMPX copies are made on a thread of their own, so a texture seen for the
 // first time (a menu opening) never holds up a frame: the original is drawn
 // until its copy is ready. submit() takes a copy of what decoding reads;

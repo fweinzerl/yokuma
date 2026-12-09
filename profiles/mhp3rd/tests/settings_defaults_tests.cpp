@@ -289,26 +289,6 @@ void test_controls_from_main() {
 
 } // namespace
 
-// Sharp text is off by default. v0.6.5 and v0.6.6 wrote text.crisp=1 into
-// every settings.ini they saved, so a file without settings.version gets the
-// new default; from version 2 on, the file's value is the player's.
-void test_crisp_text() {
-    check(!defaults().crisp_text, "Sharp text is off by default");
-    Entries earlier = to_entries(from_entries({}));
-    earlier.erase("settings.version");
-    earlier["text.crisp"] = "1";
-    check(!from_entries(earlier).crisp_text, "text.crisp=1 from an earlier version is its default, not a choice");
-    Settings chosen = from_entries({});
-    chosen.crisp_text = true;
-    const Entries written = to_entries(chosen);
-    check(written.count("settings.version") == 1u && written.at("settings.version") == "2",
-        "every file written says its version");
-    check(from_entries(written).crisp_text, "Sharp text turned on now stays on");
-    Entries off = written;
-    off["text.crisp"] = "0";
-    check(!from_entries(off).crisp_text, "and off stays off");
-}
-
 void test_background_settings() {
     check(!defaults().background_mute && !defaults().background_gamepad, "both background options are opt-in");
     Settings enabled = from_entries({{"audio.background_mute", "1"}, {"input.background_gamepad", "true"}});
@@ -406,7 +386,6 @@ int main() {
     }
     test_performance_modes();
     test_background_settings();
-    test_crisp_text();
     test_desktop_is_the_declared_defaults();
     test_this_build();
     test_control_presets();

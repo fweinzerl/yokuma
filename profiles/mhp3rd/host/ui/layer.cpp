@@ -22,14 +22,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
-#include <iterator>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
+
+// The bundled font, owned by the native code for the program's lifetime.
+extern "C" const std::uint8_t *native_font(std::size_t *size);
 
 namespace mhp3rd::ui {
 namespace {
@@ -42,65 +45,15 @@ constexpr auto kEscapeWindow = std::chrono::milliseconds(100);
 // they would spin, so they are held to about 120 per second.
 constexpr auto kMinFrameTime = std::chrono::microseconds(8'333);
 
-// Text faces with Latin and Cyrillic, then a Japanese face merged in for file
-// names. The first one found is used; a release's own font in fonts/ is the
-// last resort for the Japanese face.
-const char *const kTextFonts[] = {
-    "/System/Library/Fonts/SFNS.ttf",
-    "/System/Library/Fonts/Helvetica.ttc",
-    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-    "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "C:/Windows/Fonts/segoeui.ttf",
-    "C:/Windows/Fonts/arial.ttf",
-};
-const char *const kJapaneseFonts[] = {
-    "/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
-    "/run/host/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-    "/run/host/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/run/host/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
-    "C:/Windows/Fonts/meiryo.ttc",
-    "C:/Windows/Fonts/msgothic.ttc",
-};
-
-bool exists(const char *path) {
-    std::error_code ec;
-    return std::filesystem::is_regular_file(install::path_from_utf8(path), ec);
-}
-
 void load_fonts() {
-    ImGuiIO &io = ImGui::GetIO();
-    // Dear ImGui opens font files by UTF-8 name on every platform.
-    const std::optional<std::string> ui_font = environment_utf8("MHP3RD_UI_FONT");
-    const char *text_font = ui_font ? ui_font->c_str() : nullptr;
-    if (text_font != nullptr && !exists(text_font)) {
-        std::cout << "[ui] MHP3RD_UI_FONT " << text_font << " not found\n";
-        text_font = nullptr;
-    }
-    for (const char *candidate : kTextFonts) {
-        if (text_font != nullptr) break;
-        if (exists(candidate)) text_font = candidate;
-    }
-    ImFont *font = text_font != nullptr ? io.Fonts->AddFontFromFileTTF(text_font) : nullptr;
-    if (font == nullptr) {
-        io.Fonts->AddFontDefaultVector();
-        std::cout << "[ui] no system font found; using Dear ImGui's own\n";
-        return;
-    }
-    std::vector<std::string> japanese(std::begin(kJapaneseFonts), std::end(kJapaneseFonts));
-    for (const std::string &candidate : japanese) {
-        if (!exists(candidate.c_str())) continue;
-        ImFontConfig merge;
-        merge.MergeMode = true;
-        io.Fonts->AddFontFromFileTTF(candidate.c_str(), 0.0f, &merge);
-        break;
+    std::size_t size = 0;
+    const std::uint8_t *font = native_font(&size);
+    ImFontConfig config;
+    config.FontDataOwnedByAtlas = false;
+    if (ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<std::uint8_t *>(font), static_cast<int>(size), 0.0f,
+            &config) == nullptr) {
+        std::cerr << "ERROR: ui: the bundled font does not load\n";
+        std::exit(1);
     }
 }
 

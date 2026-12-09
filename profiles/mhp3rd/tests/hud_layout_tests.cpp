@@ -177,22 +177,6 @@ void test_packets() {
     PacketTags bounded;
     for (std::uint32_t a = 4; a <= 65537u * 4u; a += 4) bounded.file(a, 1, Part::Status);
     check(bounded.at(4) == Part::None, "the tracking table bounds runaway packet streams");
-
-    QueueTags text, icons;
-    std::uint8_t count = 0, icon_count = 0, other_count = 0;
-    text.update(1000, 12, 256, count, 2, Part::Status);
-    text.update(1000, 12, 256, count, 3, Part::Items);
-    text.update(5000, 12, 256, other_count, 1, Part::Map);
-    icons.update(8000, 8, 10, icon_count, 1, text.at(1024));
-    check(text.at(1000) == Part::Status && text.at(1012) == Part::Status && text.at(1024) == Part::Items &&
-            icons.at(8000) == Part::Items,
-        "deferred glyphs and button icons retain their original block");
-    text.update(1000, 12, 256, count, 0, Part::None);
-    text.update(1000, 12, 256, count, 1, Part::None);
-    check(text.at(1000) == Part::None && text.at(1012) == Part::None && text.at(5000) == Part::Map,
-        "emptied queues lose old owners before dialogs reuse entries, without affecting another queue");
-    icons.clear();
-    check(icons.at(8000) == Part::None, "icon ownership ends when its frame ends");
 }
 void test_origins() {
     check(quest_part(0x0A17399C) == Part::Status && quest_part(0x0A173A68) == Part::Status &&

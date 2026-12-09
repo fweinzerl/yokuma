@@ -1288,6 +1288,37 @@ void GeState::draw_primitive(const GuestMemory &memory, std::uint32_t data) {
     if (draw_sink_) draw_sink_(call);
 }
 
+void GeState::draw_atlas_sprites(
+    std::uint32_t page, std::uint16_t size, std::uint8_t hud_part, std::span<const Vertex> vertices) {
+    // Through, float texture coordinates, 8888 colour, float positions.
+    constexpr std::uint32_t kVertexType = 1u << 23u | 5u << 2u | 3u << 7u | 3u;
+    constexpr std::uint32_t kSourceAlpha = 2u, kOneMinusSourceAlpha = 3u;
+    DrawCall call;
+    call.primitive = PrimitiveType::Sprites;
+    call.through = true;
+    call.atlas_page = static_cast<int>(page);
+    call.hud_part = hud_part;
+    call.texture.enabled = true;
+    call.texture.width = call.texture.height = size;
+    call.texture.format = TextureFormat::Rgba8888;
+    call.texture.address = 0xFFFF0000u + page;
+    call.target = target_;
+    call.blend = {true, kSourceAlpha, kOneMinusSourceAlpha, 0u, 0u, 0u};
+    call.depth.write_enabled = false;
+    call.vertex_type = kVertexType;
+    call.vertex_address = call.texture.address;
+    call.primitive_count = static_cast<std::uint32_t>(vertices.size());
+    call.has_vertex_color = true;
+    call.world = world_;
+    call.view = view_;
+    call.projection = projection_;
+    call.texture_matrix = texture_matrix_;
+    call.vertices.assign(vertices.begin(), vertices.end());
+    ++draw_count_;
+    vertex_count_ += vertices.size();
+    if (draw_sink_) draw_sink_(call);
+}
+
 std::uint32_t GeState::execute(const GuestMemory &memory, std::uint32_t pc, std::uint32_t stall, bool &finished) {
     finished = false;
     if (world_[15] == 0.0f) {

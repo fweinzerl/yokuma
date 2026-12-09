@@ -9,8 +9,6 @@ Environment variables override the in-game menu's settings (`settings.ini` in th
 | `MHP3RD_GAME_DIR` | unset | The game directory, when no argument names it |
 | `MHP3RD_OVERLAY_DIR` | `overlays/` next to the executable | Directory of overlay libraries |
 | `MHP3RD_BACKUP_REMINDER` | unset | `0`: never ask to back up the saves this run; `1`: ask at every start, even in a scripted run or with the setting off. Unset, the reminder follows the menu setting and skips runs driven by `MHP3RD_INPUT_SCRIPT`, `MHP3RD_INPUT_LIVE` or `MHP3RD_AUTO_CONFIRM` |
-| `MHP3RD_FONT` | a system CJK font | Font to draw the game's text with: a `.ttf`, `.otf`, `.ttc` or `.otc` file, with `#N` after the path for the Nth face of a collection. Glyphs it lacks come from the default, a Japanese system font (Noto Sans CJK) |
-| `MHP3RD_UI_FONT` | a system font | TrueType font for the in-game menu |
 
 ## Video
 
@@ -33,7 +31,6 @@ Environment variables override the in-game menu's settings (`settings.ini` in th
 | `MHP3RD_TEXTURE_PACK_MEMORY` | `1024` | Megabytes of GPU memory for texture pack images; the least recently drawn are dropped above it |
 | `MHP3RD_TEXTURE_DUMP` | unset | Write every texture the game uploads, once, as a PNG named by its texture pack key into this folder, to start a pack from |
 | `MHP3RD_PICTURE_BESIDE_CUTOUT` | off | Put the picture beside a display cutout, moved off the cutout's side, instead of centring it. Nothing changes on a screen without a cutout |
-| `MHP3RD_CRISP_TEXT` | on | `0` draws the game's text as before, magnified from its 20-pixel glyphs (menu: Sharp Text). See Sharper text and 2D textures |
 | `MHP3RD_UI_TEXTURES` | `off` | `sharp` or `mmpx`: how the 2D interface's textures are drawn above ×1 (menu: UI textures) |
 | `MHP3RD_NO_SPRITE_CLAMP` | off | Let 2D tiles sample outside their own texels, as before; above ×1 this shows faint lines along the tile edges of 2D screens |
 | `MHP3RD_SCREENSHOT_DIR` | unset | Write BMP frames into this directory |

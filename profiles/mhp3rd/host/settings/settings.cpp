@@ -134,15 +134,6 @@ constexpr const char *kRetiredTypeNameKey = "input.type_name";
 // Written by earlier versions: the gamepad's trigger profile, which control
 // presets replaced. Read once to make the player's preset, then dropped.
 constexpr const char *kRetiredTriggerProfileKey = "input.trigger_profile";
-// settings.ini's format. Every save writes every key, defaults included, so
-// once a default changes, a file must say which version wrote it for the
-// player's choices to be told from the old defaults:
-//   (none) up to v0.6.6;
-//   2      Sharp text (text.crisp) off by default. v0.6.5 and v0.6.6 wrote
-//          text.crisp=1 into every file they saved, chosen or not, so a file
-//          without a version gets the new default.
-constexpr const char *kVersionKey = "settings.version";
-constexpr int kVersion = 2;
 constexpr std::string_view kBindPrefix = "input.bind.";
 constexpr std::string_view kPadPrefix = "input.pad.";
 
@@ -272,25 +263,12 @@ const std::vector<Field> &fields() {
                 if (kGpuCompats.parse(t, s.gpu_compat)) return;
                 if (parse_bool(t, on)) s.gpu_compat = on ? GpuCompat::On : GpuCompat::Off;
             }},
-        {"text.font", "MHP3RD_FONT",
-            [](Settings &s, const std::string &t) {
-                s.font = t;
-                return true;
-            },
-            [](const Settings &s) { return s.font; }, [](Settings &s, const char *t) { s.font = t; }},
-        {"text.crisp", "MHP3RD_CRISP_TEXT",
-            [](Settings &s, const std::string &t) { return parse_bool(t, s.crisp_text); },
-            [](const Settings &s) { return std::string(s.crisp_text ? "1" : "0"); },
-            [](Settings &s, const char *t) { s.crisp_text = variable_flag(t); }},
         {"video.ui_textures", "MHP3RD_UI_TEXTURES",
             [](Settings &s, const std::string &t) { return kUiTextures.parse(t, s.ui_textures); },
             [](const Settings &s) { return kUiTextures.format(s.ui_textures); },
             [](Settings &s, const char *t) {
                 if (!kUiTextures.parse(t, s.ui_textures)) s.ui_textures = UiTextures::Off;
             }},
-        {"text.weight", nullptr,
-            [](Settings &s, const std::string &t) { return parse_uint(t, 0u, kMaxFontWeight, s.font_weight); },
-            [](const Settings &s) { return std::to_string(s.font_weight); }, nullptr},
         {"audio.volume", nullptr, [](Settings &s, const std::string &t) { return parse_uint(t, 0u, 100u, s.volume); },
             [](const Settings &s) { return std::to_string(s.volume); }, nullptr},
         BOOL_FIELD("audio.mute", mute),
@@ -787,21 +765,10 @@ State &state() {
 
 void write_entries(const Settings &values, Entries &entries) {
     for (const Field &field : all_fields()) entries[field.key] = field.format(values);
-    entries[kVersionKey] = std::to_string(kVersion);
     write_combos(values.controls.combos, std::string(kComboPrefix), entries);
     write_user_presets(values.user_presets, entries);
     entries.erase(kRetiredTypeNameKey);
     entries.erase(kRetiredTriggerProfileKey);
-}
-
-// Drops what a file an earlier version wrote holds only because that
-// version wrote its defaults (kVersion). True when something was dropped.
-bool upgrade(Entries &entries) {
-    std::uint32_t version = 1u;
-    if (const auto found = entries.find(kVersionKey); found != entries.end())
-        (void)parse_uint(found->second, 1u, 1000u, version);
-    if (version >= 2u) return false;
-    return entries.erase("text.crisp") != 0u;
 }
 
 void read_entries(Settings &values, const Entries &entries) {
@@ -820,15 +787,10 @@ void load(State &s) {
     } catch (const std::exception &e) {
         std::cerr << "[settings] cannot read settings.ini: " << e.what() << "\n";
     }
-    // Dropped from what the file held too, so a run whose environment
-    // decides Sharp text does not write the old default back as chosen.
-    if (upgrade(s.file))
-        std::cout << "[settings] text.crisp from an earlier version dropped: Sharp text is off by default now; "
-                     "turn it on in Video if you want it\n";
     read_entries(s.values, s.file);
     for (const Field &field : all_fields()) {
         if (field.variable == nullptr) continue;
-        // UTF-8, like settings.ini: MHP3RD_FONT and the folders are paths.
+        // UTF-8, like settings.ini: the folders are paths.
         const std::optional<std::string> text = environment_utf8(field.variable);
         if (!text) continue;
         const input::PresetChoice before = s.values.control_preset;
@@ -942,9 +904,7 @@ void controls_edited(Settings &settings) {
 
 Settings from_entries(const Entries &entries) {
     Settings values = defaults();
-    Entries upgraded = entries;
-    (void)upgrade(upgraded);
-    read_entries(values, upgraded);
+    read_entries(values, entries);
     return values;
 }
 

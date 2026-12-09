@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kernel/kernel.hpp"
+#include "seam/seam.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -85,11 +86,15 @@ void register_media(HleRegistrar &hle);
 // Runs parts of a display list on the GE as one list, for the native frame list: pairs of start and stall address
 // (0: up to END). `jumped`: each part is entered the way a BASE/JUMP pair enters it. Throws if a part ends elsewhere.
 void run_native_list(Runtime &rt, std::span<const std::uint32_t> runs, bool jumped);
+// The native glyph atlas (seam/seam.hpp): the renderer's UI scale (1 without one), a rectangle of a page and quads
+// drawn from a page. Without a renderer the last two do nothing.
+[[nodiscard]] std::uint32_t native_ui_scale();
+void native_atlas_upload(std::uint32_t page, std::uint32_t x, std::uint32_t y, std::uint32_t width,
+    std::uint32_t height, const std::uint8_t *pixels);
+void native_quads(Runtime &rt, std::uint32_t page, std::uint8_t hud_part, std::span<const SeamQuad> quads);
+[[nodiscard]] std::uint64_t native_flips();
 void register_atrac(HleRegistrar &hle);
 void register_mpeg(HleRegistrar &hle);
-void register_font(HleRegistrar &hle);
-// Guest text classification: 0 is full-width, 1 Latin half-width, 2 half-width katakana.
-[[nodiscard]] std::uint32_t font_character_class(std::uint32_t code);
 void register_utility(HleRegistrar &hle, const std::filesystem::path &memory_stick);
 void register_savedata(HleRegistrar &hle, const std::filesystem::path &memory_stick);
 void register_adhoc(HleRegistrar &hle);

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <vector>
 
 // Graphics Engine state machine: turns a PSP display list into draw calls with
@@ -161,6 +162,8 @@ struct DrawCall {
     std::vector<Vertex> vertices;
     std::vector<std::uint16_t> indices; // empty when the draw is not indexed
     bool through{};                     // vertices are already in screen space
+    int atlas_page{-1};                 // the sprites sample this page of the native glyph atlas, not guest memory
+    std::uint8_t hud_part{};            // a hud::Part of the quads of an atlas page; 0 outside the HUD
     TextureState texture;
     RenderTarget target;
     BlendState blend;
@@ -277,6 +280,13 @@ public:
     // MHP3RD_TRACE_GE_HASH: a hash of the commands executed so far, BASE and JUMP left out, so that two runs whose
     // list parts are linked differently compare equal.
     [[nodiscard]] std::uint64_t command_hash() const noexcept { return command_hash_; }
+    // Draws sprites, pairs of corners in screen pixels and texels of `page` of a square atlas of `size` texels,
+    // blended into the render target the GE holds, whatever else it has set: the native glyph atlas.
+    void draw_atlas_sprites(
+        std::uint32_t page, std::uint16_t size, std::uint8_t hud_part, std::span<const Vertex> vertices);
+    // Counts presented frames.
+    void flipped() noexcept { ++flips_; }
+    [[nodiscard]] std::uint64_t flips() const noexcept { return flips_; }
 
     [[nodiscard]] const RenderTarget &target() const noexcept { return target_; }
     [[nodiscard]] std::uint64_t draw_count() const noexcept { return draw_count_; }
@@ -344,6 +354,7 @@ private:
     std::uint64_t vertex_count_{};
     std::uint64_t unhandled_commands_{};
     std::uint64_t command_hash_{0xCBF29CE484222325ull};
+    std::uint64_t flips_{};
     bool raw_vertices_{};
     bool raw_also_decoded_{};
     bool full_skinning_span_{};

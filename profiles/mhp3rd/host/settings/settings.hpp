@@ -69,12 +69,6 @@ struct Settings {
     PerfDisplay perf{PerfDisplay::Off};
     GpuCompat gpu_compat{GpuCompat::Auto};
 
-    // Text
-    std::string font;              // the game's text font: path, "#face" for a collection; empty: the default
-    std::uint32_t font_weight{1u}; // columns the game's glyphs are thickened by, 0 to kMaxFontWeight
-    // Draw the game's glyph atlas again at the internal resolution. Off by
-    // default on every platform since settings.version 2 (#210, #212).
-    bool crisp_text{};
     UiTextures ui_textures{UiTextures::Off};
 
     // Optional quest information; the original game remains the default.
@@ -165,7 +159,6 @@ struct Settings {
 
 inline constexpr std::uint32_t kMaxInternalScale = 8u;
 inline constexpr std::uint32_t kMaxWindowScale = 4u;
-inline constexpr std::uint32_t kMaxFontWeight = 2u;
 inline constexpr float kMinMouseSensitivity = 0.01f;
 inline constexpr float kMaxMouseSensitivity = 0.99f;
 inline constexpr float kMinFreeCameraSpeed = 10.0f;
@@ -201,8 +194,6 @@ void controls_edited(Settings &settings);
 // versions, which had keyboard bindings and a trigger profile but no
 // presets, become a preset: a shipped one if they are one, otherwise one of
 // the player's named "Custom".
-// A file from before settings.version 2 has its text.crisp dropped, since
-// those versions wrote it whether or not the player chose it (kVersion).
 using Entries = std::map<std::string, std::string>;
 [[nodiscard]] Settings from_entries(const Entries &entries);
 [[nodiscard]] Entries to_entries(const Settings &settings);

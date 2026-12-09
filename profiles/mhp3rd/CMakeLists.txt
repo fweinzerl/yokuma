@@ -53,24 +53,6 @@ if(MHP3RD_GENERATED)
         endif()
     endforeach()
 
-    # Hiding the HUD (host/gpu/game_hud.cpp) wraps the game's 2D functions the
-    # same way, so their units are read from the corpus too, in one pass.
-    set(MHP3RD_HUD_FUNCTIONS
-        088EA9B0 088EB07C 088EBF0C 088EC060 088EC0F8 088EC1F0 088EC2EC 088EC3E0
-        088EC63C 088ECB74 088ECC38 088ECCE4 088ECD9C 088ECE58)
-    list(JOIN MHP3RD_HUD_FUNCTIONS "|" hud_pattern)
-    set(hud_lines "")
-    foreach(unit IN LISTS MHP3RD_GENERATED)
-        file(STRINGS "${unit}" hits REGEX "register_function\\(0x(${hud_pattern})u, &recomp_unit_[0-9]+,")
-        foreach(hit IN LISTS hits)
-            string(REGEX MATCH "0x[0-9A-F]+u, &recomp_unit_[0-9]+" pair "${hit}")
-            string(REPLACE ", &" ", " pair "${pair}")
-            string(APPEND hud_lines "MHP3RD_HUD_FUNCTION(${pair})\n")
-        endforeach()
-    endforeach()
-    set(MHP3RD_HUD_INC "${CMAKE_CURRENT_BINARY_DIR}/generated_hooks/hud_functions.inc")
-    file(CONFIGURE OUTPUT "${MHP3RD_HUD_INC}" CONTENT "${hud_lines}" @ONLY)
-
     # A regenerated corpus with the same file names must be read again.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MHP3RD_GENERATED})
 else()
@@ -122,7 +104,6 @@ if(MHP3RD_RENDERER)
             host/ui/bindings_editor.cpp
             host/ui/controllers_screen.cpp
             host/ui/file_browser.cpp
-            host/ui/font_menu.cpp
             host/ui/input_script.cpp
             host/ui/layer.cpp
             host/ui/menu.cpp
@@ -207,8 +188,6 @@ set(MHP3RD_HOST_SOURCES
     host/audio/guest_pcm.cpp
     host/hle/hle_atrac.cpp
     host/hle/hle_mpeg.cpp
-    host/fonts/game_font.cpp
-    host/hle/hle_font.cpp
     host/hle/hle_utility.cpp
     host/hle/hle_savedata.cpp
     host/hle/hle_adhoc.cpp
@@ -307,10 +286,6 @@ set_target_properties(yokuma PROPERTIES
 if(MHP3RD_CAMERA_HELPER_UNIT)
     set_property(SOURCE host/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         MHP3RD_CAMERA_HELPER_UNIT=${MHP3RD_CAMERA_HELPER_UNIT})
-endif()
-if(MHP3RD_HUD_INC)
-    target_compile_definitions(yokuma PRIVATE
-        "MHP3RD_HUD_FUNCTIONS_INC=\"${MHP3RD_HUD_INC}\"")
 endif()
 # The NID table is compiled in, so the program reads nothing from the checkout
 # it was built in.
@@ -724,12 +699,11 @@ if(PSPRECOMP_BUILD_TESTS)
 endif()
 
 # Files under folder names outside ASCII: a Cyrillic user folder, a Japanese
-# folder for the disc image. Settings, saves, texture packs, fonts, the disc
+# folder for the disc image. Settings, saves, texture packs, the disc
 # image and the executable, in a temporary folder. No game data.
 add_executable(mhp3rd_path_tests
     tests/path_tests.cpp
     host/app_paths.cpp
-    host/fonts/game_font.cpp
     host/gpu/screenshot.cpp
     host/gpu/texture_pack.cpp
     host/input/bindings.cpp
@@ -909,17 +883,13 @@ if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_imgui_security_tests COMMAND mhp3rd_imgui_security_tests)
 endif()
 
-# Both independently maintained stb_truetype copies use the same synthetic font cases.
-foreach(font_test IN ITEMS mhp3rd_font_bitmap_tests mhp3rd_imgui_font_bitmap_tests)
-    add_executable(${font_test} tests/font_bitmap_security_tests.cpp)
-    target_include_directories(${font_test} PRIVATE
-        "${MHP3RD_PROFILE_DIR}/third_party" "${MHP3RD_PROFILE_DIR}/third_party/imgui")
-    set_target_properties(${font_test} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-    if(PSPRECOMP_BUILD_TESTS)
-        add_test(NAME ${font_test} COMMAND ${font_test})
-    endif()
-endforeach()
-target_compile_definitions(mhp3rd_imgui_font_bitmap_tests PRIVATE TEST_IMGUI_STB)
+# Dear ImGui's stb_truetype copy against synthetic font cases.
+add_executable(mhp3rd_imgui_font_bitmap_tests tests/font_bitmap_security_tests.cpp)
+target_include_directories(mhp3rd_imgui_font_bitmap_tests PRIVATE "${MHP3RD_PROFILE_DIR}/third_party/imgui")
+set_target_properties(mhp3rd_imgui_font_bitmap_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+if(PSPRECOMP_BUILD_TESTS)
+    add_test(NAME mhp3rd_imgui_font_bitmap_tests COMMAND mhp3rd_imgui_font_bitmap_tests)
+endif()
 
 # Synthetic HLE suites link the real headless host with a public empty registry.
 add_library(mhp3rd_test_host STATIC ${MHP3RD_HOST_SOURCES} host/generated_stub.cpp "${MHP3RD_NIDS_INC}")

@@ -64,6 +64,8 @@ bench:
 	cargo build --release --manifest-path profiles/mhp3rd/native/Cargo.toml --target-dir $(BUILD_DIR)/native
 	$(BUILD_DIR)/native/release/bench profiles/mhp3rd/cuts/$(CUT).json "$(RECORDING)"
 
+test test-quick: export MHP3RD_NO_FOCUS=1
+
 test-quick:
 	cmake --build $(BUILD_DIR) --target psprecomp_test_binaries -j $(JOBS)
 	timeout 900 ctest --test-dir $(BUILD_DIR) -j $(JOBS) --timeout 300 --output-on-failure -E "$(UI_VARIANTS)"

@@ -53,6 +53,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 namespace mhp3rd {
@@ -109,16 +110,21 @@ struct MediaState {
     std::unique_ptr<gpu::VulkanRenderer> renderer;
 #endif
     // While the free camera flies: the GE's state when the frame's first
-    // display list started and every run of a list since, so the photo mode
-    // can draw the frame again from another place (replay_frame).
+    // part started and every part since, in order, so the photo mode can draw
+    // the frame again from another place (replay_frame).
     struct ListRun {
         std::uint32_t pc{};
         std::uint32_t stall{};
         bool jumped{}; // entered as a BASE/JUMP pair enters it (GeState::jump)
     };
+    struct QuadBatch {
+        std::uint32_t page{};
+        std::uint8_t hud_part{};
+        std::vector<gpu::Vertex> vertices;
+    };
     struct FrameRecording {
         std::optional<gpu::GeState> start;
-        std::vector<ListRun> runs;
+        std::vector<std::variant<ListRun, QuadBatch>> parts;
     };
     FrameRecording recording;
     FrameRecording last_frame;
@@ -161,12 +167,12 @@ void block_transfer(Runtime &rt, const gpu::BlockTransfer &transfer) {
 #endif
 }
 
-// Keeps a part of the frame's display lists for the photo mode and the HUD layout editor (replay_frame).
-void record_run(const MediaState::ListRun &run) {
+// Keeps a part of the frame for the photo mode and the HUD layout editor (replay_frame).
+template <typename Part> void record_part(Part part) {
     if (!camera::free_camera_active() && !gpu::hud::layout_enabled()) return;
     MediaState::FrameRecording &recording = media().recording;
     if (!recording.start) recording.start = media().ge;
-    recording.runs.push_back(run);
+    recording.parts.push_back(std::move(part));
 }
 
 // Runs `body` as one display list, with the renderer's sinks on the GE.
@@ -198,7 +204,7 @@ void run_ge_list(Runtime &rt, std::uint32_t id) {
     auto found = media().ge_lists.find(id);
     if (found == media().ge_lists.end()) return;
     GeList &list = found->second;
-    record_run({list.pc, list.stall});
+    record_part(MediaState::ListRun{list.pc, list.stall});
     const GeCallback *callback = nullptr;
     if (const auto cb = media().ge_callbacks.find(list.callback); cb != media().ge_callbacks.end())
         callback = &cb->second;
@@ -309,11 +315,16 @@ void replay_frame(Runtime &rt, gpu::VulkanRenderer &renderer) {
     ge.set_signal_sink(nullptr);
     ge.set_draw_sink([&renderer, &memory](const gpu::DrawCall &call) { renderer.submit(call, memory); });
     ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
-    for (const MediaState::ListRun &run : frame.runs) {
+    for (const auto &part : frame.parts) {
         renderer.begin_display_list();
         ge.set_raw_vertices(renderer.gpu_decode(), renderer.check_gpu_decode());
         ge.set_skinning_replay(renderer.skinning_replay());
         ge.set_view_hook(camera::free_camera_view_hook(memory));
+        if (const auto *batch = std::get_if<MediaState::QuadBatch>(&part)) {
+            ge.draw_atlas_sprites(batch->page, seam::kAtlasPageSize, batch->hud_part, batch->vertices);
+            continue;
+        }
+        const auto &run = std::get<MediaState::ListRun>(part);
         bool finished = false;
         try {
             (void)ge.execute(memory, run.jumped ? ge.jump(memory, run.pc) : run.pc, run.stall, finished);
@@ -455,6 +466,7 @@ void present_frame(Runtime &rt) {
         static std::uint64_t flips = 0u;
         std::cout << "[ge-hash] " << flips++ << " " << std::hex << media().ge.command_hash() << std::dec << "\n";
     }
+    media().ge.flipped();
     // Overlays are swapped between frames; re-check before drawing the next one.
     revalidate_overlays(rt);
     // The menu, drawn below, reads the game's memory between frames.
@@ -785,7 +797,7 @@ void run_native_list(Runtime &rt, std::span<const std::uint32_t> runs, bool jump
         for (std::size_t i = 0; i + 1u < runs.size(); i += 2u) {
             const std::uint32_t start = runs[i] & 0x0FFFFFFFu;
             const std::uint32_t stall = runs[i + 1u] & 0x0FFFFFFFu;
-            record_run({start, stall, jumped});
+            record_part(MediaState::ListRun{start, stall, jumped});
             const std::uint32_t pc = jumped ? media().ge.jump(memory, start) : start;
             if (pc != start)
                 throw psprecomp::Error(
@@ -797,6 +809,40 @@ void run_native_list(Runtime &rt, std::span<const std::uint32_t> runs, bool jump
                     psprecomp::hex32(end) + ", not at " + (stall != 0u ? psprecomp::hex32(stall) : "its END"));
         }
     });
+}
+
+std::uint32_t native_ui_scale() {
+#if defined(MHP3RD_HAS_RENDERER)
+    if (media().renderer && media().renderer->available()) return media().renderer->ui_scale();
+#endif
+    return 1u;
+}
+
+void native_atlas_upload(std::uint32_t page, std::uint32_t x, std::uint32_t y, std::uint32_t width,
+    std::uint32_t height, const std::uint8_t *pixels) {
+#if defined(MHP3RD_HAS_RENDERER)
+    if (media().renderer && media().renderer->available())
+        media().renderer->upload_atlas(page, x, y, width, height, pixels);
+#endif
+}
+
+std::uint64_t native_flips() {
+    return media().ge.flips();
+}
+
+void native_quads(Runtime &rt, std::uint32_t page, std::uint8_t hud_part, std::span<const SeamQuad> quads) {
+#if defined(MHP3RD_HAS_RENDERER)
+    if (!media().renderer || !media().renderer->available()) return;
+    constexpr float kTexels = static_cast<float>(seam::kAtlasPageSize);
+    std::vector<gpu::Vertex> vertices;
+    vertices.reserve(2u * quads.size());
+    for (const SeamQuad &quad : quads) {
+        vertices.push_back({{quad.x0, quad.y0, 0.0f, 1.0f}, {}, {quad.u0 * kTexels, quad.v0 * kTexels}, quad.color});
+        vertices.push_back({{quad.x1, quad.y1, 0.0f, 1.0f}, {}, {quad.u1 * kTexels, quad.v1 * kTexels}, quad.color});
+    }
+    with_sinks(rt, [&] { media().ge.draw_atlas_sprites(page, seam::kAtlasPageSize, hud_part, vertices); });
+    record_part(MediaState::QuadBatch{page, hud_part, std::move(vertices)});
+#endif
 }
 
 namespace {

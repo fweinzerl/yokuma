@@ -18,7 +18,7 @@ AES for save data. Commit `23856752fbd139da0b8ca6e471a13d5bcc99a08d`, released i
 
 ### stb_truetype 1.26
 
-Rasterizes the game's text. Yakumo adds independently written bitmap dimension, stride and coordinate checks, SDF padding and SDF/rasterizer allocation-failure handling, and baked-glyph bounds checks to this header and Dear ImGui's `imstb_truetype.h` copy. The original licenses and the distinct upstream ImGui changes are preserved. Copyright (c) 2017 Sean Barrett. Used under the public-domain dedication it offers as an alternative to the MIT License:
+Dear ImGui rasterizes its own text with it. Yakumo adds independently written bitmap dimension, stride and coordinate checks, SDF padding and SDF/rasterizer allocation-failure handling, and baked-glyph bounds checks to Dear ImGui's `imstb_truetype.h` copy. The original licenses and the distinct upstream ImGui changes are preserved. Copyright (c) 2017 Sean Barrett. Used under the public-domain dedication it offers as an alternative to the MIT License:
 
 > This is free and unencumbered software released into the public domain. Anyone is free to copy, modify, publish, use, compile, sell, or distribute this software, either in source code form or as a compiled binary, for any purpose, commercial or non-commercial, and by any means.
 

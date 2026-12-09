@@ -2,28 +2,43 @@
 
 pub mod game;
 
+use crate::seam::Quad;
 use std::sync::Mutex;
 
-/// GE commands the game wrote, from `start` up to `end`, drawn in `layer`.
-struct Packet {
+/// What a frame draws: GE commands the game wrote as `[start, end]`, or textured quads of an atlas page and their group.
+enum Part {
+    Packet([u32; 2]),
+    Quads(u32, u8, Vec<Quad>),
+}
+
+/// A part drawn in `layer`.
+struct Item {
     layer: u8,
-    start: u32,
-    end: u32,
+    part: Part,
 }
 
 /// The draws of the frame being gathered, in the order they came.
-static PACKETS: Mutex<Vec<Packet>> = Mutex::new(Vec::new());
+static ITEMS: Mutex<Vec<Item>> = Mutex::new(Vec::new());
 
-fn file(packet: Packet) {
-    PACKETS.lock().unwrap().push(packet);
+fn file(layer: u8, part: Part) {
+    ITEMS.lock().unwrap().push(Item { layer, part });
 }
 
-/// The frame's draws as `[start, end]` in drawing order: by layer, each layer in the order it was filled. The next
-/// frame starts empty.
-fn take() -> Vec<[u32; 2]> {
-    let mut packets = PACKETS.lock().unwrap();
-    packets.sort_by_key(|packet| packet.layer);
-    packets.drain(..).map(|packet| [packet.start, packet.end]).collect()
+/// Files `quads` sampling atlas page `page` into `layer`; the renderer leaves them out with the HUD when `group` is not 0.
+pub fn file_quads(layer: u8, page: u32, group: u8, quads: Vec<Quad>) {
+    file(layer, Part::Quads(page, group, quads));
+}
+
+/// Files the GE commands `[start, end]` into `layer`.
+pub fn file_packet(layer: u8, packet: [u32; 2]) {
+    file(layer, Part::Packet(packet));
+}
+
+/// The frame's parts in drawing order: by layer, each layer in the order it was filled. The next frame starts empty.
+fn take() -> Vec<Part> {
+    let mut items = ITEMS.lock().unwrap();
+    items.sort_by_key(|item| item.layer);
+    items.drain(..).map(|item| item.part).collect()
 }
 
 /// The end of a frame: shows the last one drawn, waits for the next to start and draws this one.

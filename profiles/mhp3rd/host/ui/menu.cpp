@@ -6,7 +6,6 @@
 
 #include "ui/bindings_editor.hpp"
 #include "ui/controllers_screen.hpp"
-#include "ui/font_menu.hpp"
 #if defined(MHP3RD_DEBUG_MENU)
 #include "debug/debug_tools.hpp"
 #include "ui/debug_screen.hpp"
@@ -185,9 +184,7 @@ private:
 
 std::string Menu::path() const {
     std::string child;
-    if (tab_ == 0 && font_list_open())
-        child = "Fonts";
-    else if (tab_ == 2)
+    if (tab_ == 2)
         child = controllers_screen_path();
     else if (tab_ == 5)
         child = save_screen_path();
@@ -215,13 +212,11 @@ bool Menu::frame() {
         back = pad_back = false;
     }
     const bool start = ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
-    // Back closes the font list, or the save import and export, before it
+    // Back closes the controllers screen, or the save import and export, before it
     // closes the menu.
-    bool font_list_was_open = (tab_ == 0 && font_list_open()) ||
-        (tab_ == 2 && controllers_screen_open()) ||
-        (tab_ == 5 && save_screen_open());
+    bool screen_was_open = (tab_ == 2 && controllers_screen_open()) || (tab_ == 5 && save_screen_open());
 #if defined(MHP3RD_DEBUG_MENU)
-    font_list_was_open = font_list_was_open || (tab_ == 6 && debug_screen_open());
+    screen_was_open = screen_was_open || (tab_ == 6 && debug_screen_open());
 #endif
     back_ = back || pad_back;
 
@@ -357,7 +352,7 @@ bool Menu::frame() {
 
     if (confirm_ != Confirm::None) {
         if ((back || pad_back) && confirm_opened_) confirm_ = Confirm::None;
-    } else if (!font_list_was_open && (((back || pad_back) && !was_editing_) || start)) {
+    } else if (!screen_was_open && (((back || pad_back) && !was_editing_) || start)) {
         close_ = true;
     }
     if (!confirm_dialog()) return false;
@@ -366,7 +361,6 @@ bool Menu::frame() {
 }
 
 void Menu::video() {
-    if (font_list(back_)) return;
     settings::Settings &s = settings::current();
     section("Display Settings:");
     {
@@ -577,7 +571,6 @@ void Menu::video() {
             settings::save();
         }
     }
-    font_rows();
     section("Reset to Defaults:");
     if (button_row("Restore Video Defaults", {false, {}, "Every setting on this page back to how yokuma ships."})) {
         const settings::Settings &d = settings::defaults();

@@ -38,29 +38,4 @@ Part PacketTags::at(std::uint32_t command, std::uint32_t call_return) const {
     const Part part = find(command);
     return part != Part::None ? part : find(call_return);
 }
-void QueueTags::update(std::uint32_t begin, std::uint32_t stride, std::uint32_t capacity, std::uint8_t &known,
-    std::uint8_t count, Part part) {
-    if (count < known) {
-        const auto first = entries_.lower_bound(begin);
-        const auto end = entries_.lower_bound(begin + stride * capacity);
-        entries_.erase(first, end);
-        known = 0u;
-    }
-    for (std::uint32_t i = known; i < count; ++i) {
-        const std::uint32_t entry = begin + i * stride;
-        if (part == Part::None)
-            entries_.erase(entry);
-        else
-            entries_.insert_or_assign(entry, part);
-    }
-    known = count;
-}
-Part QueueTags::at(std::uint32_t entry) const {
-    const auto it = entries_.find(entry);
-    return it == entries_.end() ? Part::None : it->second;
-}
-void QueueTags::clear() {
-    entries_.clear();
-}
-
 } // namespace mhp3rd::gpu::hud

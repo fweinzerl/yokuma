@@ -10,7 +10,6 @@
 // test means the same whatever encoding the compiler reads this file in. On
 // Windows these names are outside the ANSI code page of most systems, which is
 // what broke path::string() and path(std::string) there.
-#include "fonts/game_font.hpp"
 #include "gpu/screenshot.hpp"
 #include "gpu/texture_pack.hpp"
 #include "install/user_data.hpp"
@@ -34,7 +33,6 @@
 #include <iterator>
 #include <random>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -52,7 +50,6 @@ constexpr const char8_t *kPacks = u8"\u041F\u0430\u043A\u0438 \u30C6\u30AF\u30B9
 // кнопка
 constexpr const char8_t *kImage = u8"\u043A\u043D\u043E\u043F\u043A\u0430";
 // Шрифт フォント.ttf
-constexpr const char8_t *kFont = u8"\u0428\u0440\u0438\u0444\u0442 \u30D5\u30A9\u30F3\u30C8.ttf";
 // Сохранения
 constexpr const char8_t *kExports = u8"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F";
 
@@ -131,19 +128,19 @@ void test_conversions(const fs::path &root) {
 #endif
 }
 
-void test_settings(const fs::path &data_dir, const fs::path &pack_folder, const fs::path &font) {
+void test_settings(const fs::path &data_dir, const fs::path &folder) {
     namespace install = mhp3rd::install;
     namespace settings = mhp3rd::settings;
     check(install::game_directory() == data_dir, "the game directory is the one set at start");
 
     // The player's settings.
     install::SettingsEntries entries = install::read_settings_file(data_dir);
-    entries["text.font"] = path_to_utf8(font);
+    entries["ui.last_folder"] = path_to_utf8(folder);
     install::write_settings_file(data_dir, entries);
-    check(settings::current().font == path_to_utf8(font), "a font path in settings.ini loads as UTF-8");
+    check(settings::current().last_folder == path_to_utf8(folder), "a folder path in settings.ini loads as UTF-8");
     settings::save();
     const std::string saved = read(data_dir / install::kSettingsFile);
-    check(contains(saved, "text.font=" + path_to_utf8(font)), "the font's path is saved as it was read");
+    check(contains(saved, "ui.last_folder=" + path_to_utf8(folder)), "the folder's path is saved as it was read");
     check(!fs::exists(data_dir / (std::string(install::kSettingsFile) + ".part")), "no partial settings file is left");
 }
 
@@ -203,54 +200,6 @@ void test_texture_pack(const fs::path &root, const fs::path &chosen) {
     check(gpu::TexturePack::inspect(chosen, "NPJB40001", info, error), "the pack reads (" + error + ")");
     check(std::find(info.files.begin(), info.files.end(), "ui/" + image) != info.files.end(),
         "the image textures.ini names keeps its name");
-}
-
-// A font the system has, copied under the data directory; empty when none.
-fs::path copy_a_font(const fs::path &fonts) {
-    const char *const candidates[] = {
-        "/System/Library/Fonts/Supplemental/Arial.ttf",
-        "/System/Library/Fonts/Geneva.ttf",
-        "/Library/Fonts/Arial Unicode.ttf",
-        "C:/Windows/Fonts/arial.ttf",
-        "C:/Windows/Fonts/segoeui.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans.ttf",
-        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    };
-    for (const char *candidate : candidates) {
-        std::error_code ec;
-        if (!fs::is_regular_file(candidate, ec)) continue;
-        fs::create_directories(fonts, ec);
-        const fs::path copied = fonts / kFont;
-        if (fs::copy_file(candidate, copied, fs::copy_options::overwrite_existing, ec)) return copied;
-    }
-    return {};
-}
-
-void test_font(const fs::path &font) {
-    namespace fonts = mhp3rd::fonts;
-    if (font.empty()) {
-        std::printf("skip the font checks: no known system font to copy\n");
-        return;
-    }
-    fonts::reload();
-    check(fonts::problem().empty(), "the chosen font opens from the folder (" + fonts::problem() + ")");
-    check(fonts::ready(), "a font is ready");
-    check(fonts::metrics('A').found, "the font has a glyph for A");
-    check(fonts::user_font_folder() == path_to_utf8(font.parent_path()), "the fonts folder is named in UTF-8");
-
-    fonts::start_catalog();
-    bool done = false;
-    std::vector<fonts::FontChoice> choices;
-    for (int i = 0; i < 600 && !done; ++i) {
-        choices = fonts::catalog(done);
-        if (!done) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    const bool listed = std::any_of(choices.begin(), choices.end(), [&](const fonts::FontChoice &choice) {
-        return choice.user_folder && choice.path == path_to_utf8(font) && choice.value == path_to_utf8(font);
-    });
-    check(done && listed, "the font in the fonts folder is listed with its UTF-8 path");
 }
 
 // A disc image with the smallest ISO 9660 structure IsoImage reads: the
@@ -340,20 +289,16 @@ int main() {
         mhp3rd::install::set_game_directory(data_dir);
         // Variables that would override what the test writes to settings.ini.
 #if defined(_WIN32)
-        _wputenv_s(L"MHP3RD_FONT", L"");
         _wputenv_s(L"MHP3RD_TEXTURE_PACK", L"");
 #else
-        unsetenv("MHP3RD_FONT");
         unsetenv("MHP3RD_TEXTURE_PACK");
 #endif
 
         test_conversions(scratch.root);
-        const fs::path font = copy_a_font(data_dir / "fonts");
         const fs::path pack = scratch.root / kPacks / "NPJB40001";
-        test_settings(data_dir, pack, font.empty() ? data_dir / "fonts" / kFont : font);
+        test_settings(data_dir, pack);
         test_saves(scratch.root);
         test_texture_pack(data_dir, pack);
-        test_font(font);
         test_disc_image_and_executable(scratch.root);
         test_data_folders(scratch.root, data_dir);
     } catch (const std::exception &e) {

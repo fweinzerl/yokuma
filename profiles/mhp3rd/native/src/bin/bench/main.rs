@@ -161,8 +161,18 @@ pub extern "C" fn seam_arg(i: u32) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn seam_stack_arg(_i: u32) -> u32 {
+    fail("the native code reads a stack argument, which the recording does not hold")
+}
+
+#[no_mangle]
 pub extern "C" fn seam_caller() -> u32 {
     fail("the native code asks for its caller, which the recording does not hold")
+}
+
+#[no_mangle]
+pub extern "C" fn seam_flips() -> u64 {
+    fail("the native code asks for the frame count, which the recording does not hold")
 }
 
 #[no_mangle]
@@ -194,8 +204,28 @@ pub extern "C" fn seam_ge_run(_runs: *const u32, _count: u32, _jumped: bool) {
 }
 
 #[no_mangle]
-pub extern "C" fn seam_packet_filed(_packet: u32) {
+pub extern "C" fn seam_hud_part() -> u32 {
+    fail("the native code asks for the HUD part, which the bench does not have")
+}
+
+#[no_mangle]
+pub extern "C" fn seam_packet_filed(_packet: u32, _part: u32) {
     fail("the native code files a GE packet, which the bench does not follow")
+}
+
+#[no_mangle]
+pub extern "C" fn seam_ui_scale() -> u32 {
+    fail("the native code asks for the UI scale, which the bench does not have")
+}
+
+#[no_mangle]
+pub extern "C" fn seam_atlas_upload(_page: u32, _x: u32, _y: u32, _width: u32, _height: u32, _pixels: *const u8) {
+    fail("the native code uploads to the glyph atlas, which the bench does not have")
+}
+
+#[no_mangle]
+pub extern "C" fn seam_quads(_page: u32, _quads: *const u8, _count: u32, _part: u32) {
+    fail("the native code draws quads, which the bench does not have")
 }
 
 #[no_mangle]

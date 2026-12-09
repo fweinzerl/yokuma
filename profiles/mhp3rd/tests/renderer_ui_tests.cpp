@@ -16,8 +16,6 @@
 #include "ui/combat_overlay.hpp"
 #include "ui/combat_overlay_layout.hpp"
 #include "combat_fixture.hpp"
-#include "ui/font_menu.hpp"
-#include "fonts/game_font.hpp"
 #include "kernel/iso_image.hpp"
 #include "ui/controllers_screen.hpp"
 #include "ui/save_screen.hpp"
@@ -1507,6 +1505,8 @@ void held_frame_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::
         "releasing held frame displays the current guest framebuffer");
     renderer.upload_frame(0x04110000, magenta.data(), 1, 1, 1);
     expect(renderer.present(0x04110000), "held-frame contract restores original synthetic scene");
+    // A window started minimised (MHP3RD_NO_FOCUS) takes no size.
+    SDL_RestoreWindow(renderer.window());
     renderer.set_window_scale(1);
     expect(SDL_SyncWindow(renderer.window()), "window-size control establishes native scale before comparison");
     int initial_w = 0, initial_h = 0;
@@ -3969,6 +3969,9 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
     auto &menu_io = ImGui::GetIO();
     const auto saved_config_flags = menu_io.ConfigFlags;
     menu_io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    // A window started minimised (MHP3RD_NO_FOCUS) takes no input.
+    SDL_RestoreWindow(renderer.window());
+    SDL_SyncWindow(renderer.window());
     const auto volume = settings::current().volume;
     ui::open_menu_over_game();
     expect(ui::menu_over_game(), "menu opens over game");
@@ -4851,94 +4854,6 @@ void menu_contracts(gpu::VulkanRenderer &renderer, psprecomp::Runtime &runtime, 
         (menu_io.ConfigFlags & ~ImGuiConfigFlags_NoMouse) | (saved_config_flags & ImGuiConfigFlags_NoMouse);
 }
 
-
-void font_menu_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox) {
-    auto &layer = ui::Layer::get();
-    layer.set_interactive(true);
-    const auto saved = settings::current();
-    auto frame = [&](const char *focus = nullptr, int font_index = -1, bool back = false) {
-        layer.begin_frame();
-        ui::begin_panel("##font-contract", "Public font selection", "", false);
-        ui::begin_content();
-        if (focus) {
-            auto *w = ImGui::GetCurrentWindow();
-            if (font_index >= 0) ImGui::PushID(font_index);
-            const auto id = w->GetID(focus);
-            if (font_index >= 0) ImGui::PopID();
-            ImGui::FocusWindow(w);
-            ImGui::SetFocusID(id, w);
-            ImGui::SetNavCursorVisible(true);
-        }
-        if (ui::font_list_open())
-            ui::font_list(back);
-        else
-            ui::font_rows();
-        ui::begin_footer();
-        ui::hints({{ui::Control::Confirm, "Choose"}, {ui::Control::Back, "Back"}});
-        ui::end_panel();
-        layer.end_frame();
-        renderer.present_ui(false);
-    };
-    auto select = [&](const char *id, int index = -1, ImGuiKey key = ImGuiKey_Space) {
-        frame(id, index);
-        frame(id, index);
-        ImGui::GetIO().AddKeyEvent(key, true);
-        frame(id, index);
-        ImGui::GetIO().AddKeyEvent(key, false);
-        frame();
-    };
-    settings::current().font = (sandbox / "unreadable-public-font.ttf").string();
-    fonts::reload();
-    frame();
-    expect(!fonts::problem().empty(), "missing chosen font reports its actual fallback diagnostic");
-    select("Font");
-    expect(ui::font_list_open(), "font selector opens even when current path is not in the catalog");
-    frame(nullptr, -1, true);
-    expect(!ui::font_list_open() && !settings::current().font.empty(),
-        "back closes font catalog without changing an unreadable chosen path");
-    select("Font");
-    const auto generation = fonts::generation();
-    select("##default");
-    expect(!ui::font_list_open() && settings::current().font.empty() && fonts::generation() == generation + 1 &&
-            fonts::problem().empty(),
-        "choosing Default clears the override and reloads the actual font once");
-    bool done = false;
-    std::vector<fonts::FontChoice> choices;
-    for (int wait = 0; wait < 500 && !done; ++wait) {
-        choices = fonts::catalog(done);
-        if (!done) SDL_Delay(10);
-    }
-    expect(done && !choices.empty(), "bounded installed-font discovery finds a real usable host font");
-    if (!choices.empty()) {
-        select("Font");
-        select("##font", 0);
-        expect(!ui::font_list_open() && settings::current().font == choices[0].value && fonts::problem().empty() &&
-                fonts::active_name() == choices[0].name,
-            "catalog selection applies its exact face path and real displayed identity");
-        const auto glyph = fonts::render(U'A', 0, 0);
-        expect(glyph.width > 0 && glyph.height > 0 &&
-                std::any_of(glyph.pixels.begin(), glyph.pixels.end(), [](auto a) { return a != 0; }),
-            "selected face rasterizes a visible real glyph for the game's text");
-        settings::current().font_weight = settings::kMaxFontWeight;
-        const auto before_weight = fonts::generation();
-        select("Weight", -1, ImGuiKey_RightArrow);
-        expect(settings::current().font_weight == 0 && fonts::generation() == before_weight + 1,
-            "font weight wraps maximum to regular and reloads glyphs once");
-        select("Weight", -1, ImGuiKey_LeftArrow);
-        expect(settings::current().font_weight == settings::kMaxFontWeight,
-            "reverse font weight wraps regular back to maximum");
-        const auto crisp = settings::current().crisp_text;
-        select("Sharp Text");
-        expect(settings::current().crisp_text != crisp, "sharp-text row changes actual crisp glyph policy");
-        select("Sharp Text");
-        expect(settings::current().crisp_text == crisp, "sharp-text round trip restores its policy");
-    }
-    settings::current() = saved;
-    settings::save();
-    fonts::reload();
-    layer.set_interactive(false);
-}
-
 void terminal_audio_menu_contracts(gpu::VulkanRenderer &renderer) {
     // AudioSink is deliberately a one-shot singleton: after the existing
     // shutdown contract it cannot be reopened in this process.
@@ -5009,6 +4924,9 @@ void terminal_audio_menu_contracts(gpu::VulkanRenderer &renderer) {
 void ui_backend_lifecycle_contracts(gpu::VulkanRenderer &renderer, const std::filesystem::path &sandbox) {
     auto &layer = ui::Layer::get();
     expect(layer.attach(renderer), "UI lifecycle attaches the real SDL/ImGui backend");
+    // A window started minimised (MHP3RD_NO_FOCUS) presents nothing to capture.
+    SDL_RestoreWindow(renderer.window());
+    SDL_SyncWindow(renderer.window());
     auto draw = [&](const char *file) {
         const auto path = sandbox / file;
         renderer.capture_window(path);
@@ -5092,6 +5010,9 @@ void input_script_contracts(
         "the first isolated virtual controller initially owns game input");
     auto &layer = ui::Layer::get();
     expect(layer.attach(renderer), "script fixture attaches the actual UI layer");
+    // A window started minimised (MHP3RD_NO_FOCUS) takes no input.
+    SDL_RestoreWindow(renderer.window());
+    SDL_SyncWindow(renderer.window());
     layer.set_interactive(false);
     renderer.set_game_input(true);
     auto &controls = settings::current().controls;
@@ -5693,7 +5614,6 @@ int run_contracts(int scripts) {
     widget_and_browser_contracts(renderer, sandbox);
     file_browser_boundary_contracts(renderer, sandbox);
     focused_widget_contracts(renderer);
-    font_menu_contracts(renderer, sandbox);
     tab_drag_contracts(renderer, sandbox);
     menu_contracts(renderer, fixture.runtime);
     texture_pack_contracts(renderer);

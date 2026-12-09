@@ -85,7 +85,6 @@ void install_profile(Runtime &runtime, const psprecomp::Elf32Image &elf, const P
     register_media(hle);
     register_atrac(hle);
     register_mpeg(hle);
-    register_font(hle);
     register_utility(hle, paths.memory_stick);
     register_adhoc(hle);
 

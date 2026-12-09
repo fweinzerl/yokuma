@@ -14,3 +14,7 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
+
+[dependencies]
+etagere = "0.3.1"
+fontdue = "0.9.5"

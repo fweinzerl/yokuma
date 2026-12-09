@@ -33,14 +33,9 @@ struct AllegrexContext;
 //   other code. So a packet is HUD when one of the two is on the guest's call
 //   stack when it is filed; the stack is read the way the game's code builds
 //   it (each function's addiu sp, sp, -N and sw ra).
-// - Most text is not drawn where it is asked for: the game queues it
-//   (0x09FF0C28 points at the text context, which keeps seven queues) and
-//   draws every queue at the end of the frame, far from the code that asked.
-//   Each call into the text functions from outside them is watched instead,
-//   and the queue entries added until the next watched call or packet belong
-//   to the code on the stack then. When the queue is drawn, the entry each
-//   glyph comes from is read off the drawing function's stack frame, and so is
-//   the icon list entry of each button icon in the text.
+// - Text is drawn later than it is queued, by the native text system (native/src/text): its glyph quads and the
+//   icon packets it files are tagged with the HUD part the queueing call had (classify), and the renderer leaves
+//   tagged quads out like HUD packets.
 // - The GE draws a list while the game fills the next elsewhere, and the
 //   photo mode draws the last one again, so a HUD packet's range is kept until
 //   another packet is filed over it.
@@ -54,9 +49,10 @@ namespace mhp3rd::gpu::hud {
 // wrappers in place for layout editing, hiding the HUD or MHP3RD_TRACE_HUD.
 void frame(psprecomp::Runtime &runtime, std::uint64_t presented_frames);
 
-// The native frame list files a packet (host/seam): ctx as at a call of 0x08876874, whose return address and stack
-// tell whose packet it is.
-void file_packet(psprecomp::Runtime &runtime, const psprecomp::AllegrexContext &ctx);
+// The HUD part of the guest call `ctx` makes (host/seam): None unless a HUD function is on its stack.
+[[nodiscard]] Part classify(psprecomp::Runtime &runtime, const psprecomp::AllegrexContext &ctx);
+// The native frame list files a packet (host/seam): ctx as at a call of 0x08876874, `part` the HUD part it belongs to.
+void file_packet(const psprecomp::AllegrexContext &ctx, Part part);
 
 // The player's switch (the Hide HUD bind and the menu).
 void set_hidden(bool hidden);
@@ -80,8 +76,9 @@ void set_free_camera(bool active);
 // innermost CALL returns to.
 [[nodiscard]] bool hides(std::uint32_t command_address, std::uint32_t call_return);
 
-// The screen-space group of a draw. Other HUD elements keep their position.
-[[nodiscard]] Part part(std::uint32_t command_address, std::uint32_t call_return);
+// The screen-space group of a draw: `hud_part` when the draw carries one (native text), else the packet's.
+// Other HUD elements keep their position.
+[[nodiscard]] Part part(std::uint8_t hud_part, std::uint32_t command_address, std::uint32_t call_return);
 // MHP3RD_HUD_LAYOUT=0 restores the original geometry and lazy HUD tracking.
 [[nodiscard]] bool layout_enabled();
 // A quest block was drawn in the last game frame (also valid while paused).
