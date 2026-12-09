@@ -36,7 +36,7 @@ void add(Turn &to, const Turn &from) {
 
 // MHP3RD_CAMERA_RECORD=FILE / MHP3RD_CAMERA_REPLAY=FILE: per game flip (one advance), the real seconds, the summed
 // held rates and the pointer motion added since the previous flip, as JSON [[seconds, yaw, pitch, motion_yaw,
-// motion_pitch], ...]. Yakumo turns rates into degrees over real time, so a replay of the pad reads alone turns the
+// motion_pitch], ...]. yokuma turns rates into degrees over real time, so a replay of the pad reads alone turns the
 // camera differently; replayed per flip the camera depends on emulated time only. Live input is ignored while replaying.
 struct Flip {
     float seconds, yaw, pitch, motion_yaw, motion_pitch;
