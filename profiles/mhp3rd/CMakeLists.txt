@@ -207,6 +207,7 @@ set(MHP3RD_HOST_SOURCES
     host/game/damage_numbers.cpp
     host/game/damage_hook.cpp
     host/record/cut_recorder.cpp
+    host/record/func_trace.cpp
     host/record/cut.cpp
     host/seam/seam.cpp
     host/game/audio_settings.cpp

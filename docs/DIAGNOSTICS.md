@@ -76,11 +76,12 @@ A scenario is a save, the controller reads and the camera per flip. `make record
 
 | Variable | Effect |
 | --- | --- |
-| `MHP3RD_PAD_RECORD=file`, `MHP3RD_PAD_REPLAY=file` | Record every controller read, or feed them back by read number and stop after the last; `MHP3RD_PAD_REPLAY_READS=N` stops after N |
+| `MHP3RD_PAD_RECORD=file`, `MHP3RD_PAD_REPLAY=file` | Record every controller read, or feed them back by read number and stop after the last; `MHP3RD_PAD_REPLAY_READS=N` stops after N, `MHP3RD_PAD_REPLAY_DUMP=file` writes guest memory from `0x08000000` into the file when it stops |
 | `MHP3RD_CAMERA_RECORD=file`, `MHP3RD_CAMERA_REPLAY=file` | Record the camera input per flip, or replay it; live camera input is ignored while replaying |
 | `MHP3RD_INSTANT_CPU=1` | Guest code costs no emulated time; the clock moves only while the game waits, so frame counts do not depend on which code runs |
 | `MHP3RD_RTC_US=N` | Start the guest's wall clock at N microseconds since 1970 |
 | `MHP3RD_RECORD_CUT=file`, `MHP3RD_RECORD_DIR=dir` | Record every crossing of a cut's interface (`profiles/mhp3rd/cuts/`) into `dir/events.jsonl` and the audio output into `dir/audio.pcm`; the format is described at the top of `host/record/cut_recorder.cpp`. Needs `PSPRECOMP_NO_CHAIN=1`. Calls within one generated unit bypass dispatch, so an entry called from there shows up only as a `stray`, and the recording fails at its end: the cut description misses that entry. Accesses to the cut's data from outside it are caught by closing its pages (x86-64 Linux), which makes the run about three times slower. The cut's own accesses outside its data and stack frames come from its code recompiled for recording: build it with `make trace CUT=name` |
+| `MHP3RD_TRACE_FUNCS=file` | Write at exit, per dispatched guest pc, its count and the first and last flip it ran in: `{"0x08800000": [count, first, last]}`. Return addresses are dispatched too, so map pcs to functions. Needs `PSPRECOMP_NO_CHAIN=1`; calls within one generated unit bypass dispatch. Two scenarios that differ in one action, compared, give the code of that action |
 | `MHP3RD_TRACE_SEAM=1` | Print every entry into native code and every use of the seam: calls into the original code, memory reads and writes |
 
 ## Performance statistics

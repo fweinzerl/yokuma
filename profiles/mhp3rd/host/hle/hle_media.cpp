@@ -745,7 +745,15 @@ void register_display_ctrl(HleRegistrar &hle) {
 #endif
         PadTape &tape = pad_tape();
         if (tape.replay) {
-            if (tape.reads == tape.total) rt.stop(kStopPadReplayComplete);
+            if (tape.reads == tape.total) {
+                if (const char *path = std::getenv("MHP3RD_PAD_REPLAY_DUMP")) {
+                    const std::uint32_t size = rt.memory().size();
+                    const std::uint8_t *ram = rt.memory().raw_pointer(0x08000000u, size);
+                    if (ram == nullptr) throw psprecomp::Error("pad replay: guest memory is not one block");
+                    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(ram), size);
+                }
+                rt.stop(kStopPadReplayComplete);
+            }
             while (tape.next < tape.changes.size() && tape.changes[tape.next].read <= tape.reads) ++tape.next;
             const PadSample s = tape.next ? tape.changes[tape.next - 1u] : PadSample{0u, 0u, 0x80u, 0x80u, 0x80u, 0x80u};
             buttons = s.buttons;
