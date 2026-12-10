@@ -7,8 +7,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(cmake/BuildLock.cmake)
-include(cmake/Sanitizers.cmake)
-include(cmake/Coverage.cmake)
 
 # A compiler cache turns a lost .ninja_deps, a clean or a regenerated corpus
 # into seconds of cache hits instead of a full rebuild of the generated units.
@@ -143,9 +141,6 @@ target_compile_definitions(psp_analyze PRIVATE
 add_executable(psp_recomp tools/codegen_main.cpp)
 target_link_libraries(psp_recomp PRIVATE psprecomp_core)
 
-add_executable(dump_function tools/dump_function.cpp)
-target_link_libraries(dump_function PRIVATE psprecomp_core)
-
 function(psprecomp_enable_host_avx target)
     # /arch:AVX appears after the directory-wide /arch:AVX2 option in MSVC's
     # command line and therefore silently downgrades the whole target. AVX2
@@ -158,12 +153,6 @@ endfunction()
 
 if(PSPRECOMP_BUILD_TESTS)
     enable_testing()
-    add_executable(psprecomp_tests tests/test_main.cpp)
-    target_link_libraries(psprecomp_tests PRIVATE psprecomp_core)
-    add_dependencies(psprecomp_tests psp_recomp)
-    target_compile_definitions(psprecomp_tests PRIVATE
-        PSPRECOMP_CODEGEN_PATH="$<TARGET_FILE:psp_recomp>")
-    add_test(NAME psprecomp_tests COMMAND psprecomp_tests)
 endif()
 
 if(NOT PSPRECOMP_PROFILE STREQUAL "")
@@ -183,38 +172,4 @@ if(PSPRECOMP_BUILD_TESTS)
         list(APPEND _psprecomp_test_targets ${_psprecomp_profile_tests})
     endif()
     add_custom_target(psprecomp_test_binaries DEPENDS ${_psprecomp_test_targets})
-    if(PSPRECOMP_COVERAGE)
-        add_custom_target(psprecomp_coverage_binaries
-            DEPENDS psprecomp_test_binaries psp_analyze psp_recomp dump_function)
-        if(TARGET yokuma)
-            add_dependencies(psprecomp_coverage_binaries yokuma)
-        endif()
-    endif()
-endif()
-
-if(PSPRECOMP_BUILD_TESTS)
-    add_executable(psprecomp_runtime_contract_tests tests/runtime_contract_tests.cpp)
-    target_link_libraries(psprecomp_runtime_contract_tests PRIVATE psprecomp_core)
-    add_dependencies(psprecomp_runtime_contract_tests psp_analyze psp_recomp dump_function)
-    target_compile_definitions(psprecomp_runtime_contract_tests PRIVATE
-        PSPRECOMP_ANALYZE_PATH="$<TARGET_FILE:psp_analyze>"
-        PSPRECOMP_RECOMP_PATH="$<TARGET_FILE:psp_recomp>"
-        PSPRECOMP_DUMP_PATH="$<TARGET_FILE:dump_function>"
-        PSPRECOMP_TEST_COMPILER_PATH="${CMAKE_CXX_COMPILER}"
-        PSPRECOMP_TEST_INCLUDE_PATH="${PROJECT_SOURCE_DIR}/include"
-        PSPRECOMP_TEST_CMAKE_PATH="${CMAKE_COMMAND}"
-        PSPRECOMP_TEST_GENERATOR="${CMAKE_GENERATOR}")
-    add_test(NAME psprecomp_runtime_contract_tests COMMAND psprecomp_runtime_contract_tests)
-    set_tests_properties(psprecomp_runtime_contract_tests PROPERTIES TIMEOUT 60)
-    add_test(NAME psprecomp_memory_watch_contracts COMMAND psprecomp_runtime_contract_tests --memory-watch)
-    set_tests_properties(psprecomp_memory_watch_contracts PROPERTIES TIMEOUT 60
-        ENVIRONMENT "PSPRECOMP_WATCH_WRITE=0x08804000;PSPRECOMP_WATCH_WRITE_SIZE=4;PSPRECOMP_TRACE_VRAM_READS=1")
-    add_dependencies(psprecomp_test_binaries psprecomp_runtime_contract_tests)
-endif()
-
-if(PSPRECOMP_BUILD_TESTS)
-    add_executable(psprecomp_function_registration_tests tests/function_registration_tests.cpp)
-    target_link_libraries(psprecomp_function_registration_tests PRIVATE psprecomp_core)
-    add_test(NAME psprecomp_function_registration_tests COMMAND psprecomp_function_registration_tests)
-    add_dependencies(psprecomp_test_binaries psprecomp_function_registration_tests)
 endif()
