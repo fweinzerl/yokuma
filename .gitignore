@@ -40,13 +40,13 @@ overlay_*.bin
 *.wav
 
 # User-owned game data and reverse-engineering workspace
-/profiles/*/game/
-/profiles/*/analysis/
-/profiles/*/progress/
-/profiles/*/captures/
-# The MHP3rd AOT corpora are derived from the user's executable
-/profiles/mhp3rd/generated/
-/profiles/mhp3rd/overlays/
+/game/
+/analysis/
+# The AOT corpora are derived from the user's executable
+/generated/
+/overlays/
+# cargo run without a target directory
+/target/
 
 # Local dumps next to the repository root
 /dump/

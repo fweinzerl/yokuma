@@ -67,13 +67,13 @@ itself.
 
 ## How it works
 
-`host/debug/` holds everything; the page is `host/ui/debug_screen.cpp`.
+`legacy/debug/` holds everything; the page is `legacy/ui/debug_screen.cpp`.
 
 - `game_state.{hpp,cpp}`: the addresses and layouts only the tools use, and
   the functions that read and change them. What the rest of the host reads
   too (the character, the game's text, the equipment kinds and their name
-  tables) is in `host/game/game_data.{hpp,cpp}`. Both work on a small `Ram`
-  interface (`host/game/guest_ram.hpp`), so `tests/debug_tools_tests.cpp`
+  tables) is in `legacy/game/game_data.{hpp,cpp}`. Both work on a small `Ram`
+  interface (`legacy/game/guest_ram.hpp`), so `tests/debug_tools_tests.cpp`
   runs them on a buffer.
 - `debug_tools.{hpp,cpp}`: the switch, the ad hoc guard, the log, the held
   cheats and the request queue. The page never writes guest memory itself: it
@@ -156,7 +156,7 @@ on their own and the rest only once the encounter is ready: the encounter
 starts a frame after it is asked for, refuses to while a quest cheat is held,
 and until the quest is under way `hold` and `tp` answer `not on a quest`.
 
-Live pad steps (`MHP3RD_INPUT_LIVE`, `profiles/mhp3rd/host/ui/input_script.hpp`)
+Live pad steps (`MHP3RD_INPUT_LIVE`, `legacy/ui/input_script.hpp`)
 then drive the hunter, and `MHP3RD_SCREENSHOT_DIR` with a `shot` step captures
 what it sees. A teleport keeps the hunter's speed, so it lands where it was
 heading; `hold` writes positions of objects found by a heuristic, so use it on

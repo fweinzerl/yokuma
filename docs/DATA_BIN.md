@@ -40,7 +40,7 @@ Encryption, over an entry padded to a multiple of 4 bytes:
 
 2. **Byte substitution.** A fixed 256-entry bijection is applied to every byte of
    the XOR result. The table is `ENCODE_TABLE` in
-   `profiles/mhp3rd/tools/databin.py`; decryption applies its inverse first and
+   `scripts/databin.py`; decryption applies its inverse first and
    then the same XOR keystream.
 
 The archive directory is obfuscated with block address 0, i.e. with the default
@@ -135,7 +135,7 @@ and nothing in the overlay image is patched at load time — see below.)
 
 ## Tool
 
-`profiles/mhp3rd/tools/databin.py` implements the directory and the cipher. It
+`scripts/databin.py` implements the directory and the cipher. It
 accepts either `DATA.BIN` itself or a PSP ISO, in which case it locates
 `/PSP_GAME/USRDIR/DATA.BIN` inside the image and reads it in place — no 1.2 GB
 extraction step and no need to hold the archive in memory.
@@ -144,18 +144,18 @@ extraction step and no need to hold the archive in memory.
 ISO=game.iso
 
 # every entry, with overlay names and load addresses decoded
-python3 profiles/mhp3rd/tools/databin.py "$ISO" list
-python3 profiles/mhp3rd/tools/databin.py "$ISO" list --overlays --csv
+python3 scripts/databin.py "$ISO" list
+python3 scripts/databin.py "$ISO" list --overlays --csv
 
 # all 355 overlays, named overlay_<LOADADDR>_<name>.bin (~15 MB, a few seconds)
-python3 profiles/mhp3rd/tools/databin.py "$ISO" extract-overlays out/overlays
+python3 scripts/databin.py "$ISO" extract-overlays out/overlays
 
 # individual entries, or one entry to stdout
-python3 profiles/mhp3rd/tools/databin.py "$ISO" extract out/ 116 117 125
-python3 profiles/mhp3rd/tools/databin.py "$ISO" cat 125 | xxd | head
+python3 scripts/databin.py "$ISO" extract out/ 116 117 125
+python3 scripts/databin.py "$ISO" cat 125 | xxd | head
 
 # compare an entry against an overlay image captured from guest memory
-python3 profiles/mhp3rd/tools/databin.py "$ISO" verify 117 dump/overlays/overlay_0A05E600.bin
+python3 scripts/databin.py "$ISO" verify 117 dump/overlays/overlay_0A05E600.bin
 ```
 
 `verify` splits the comparison at the end of the code section, because the data

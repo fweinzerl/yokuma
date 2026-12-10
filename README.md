@@ -26,7 +26,7 @@ Early. The game runs as it does in Yakumo, from recompiled original code; the na
 `make help` lists every command; [`docs/BUILDING.md`](docs/BUILDING.md) has the prerequisites.
 
 1. `make configure`
-2. `make game ISO=image.iso ELF=EBOOT.ELF` prepares the game directory `profiles/mhp3rd/game` (`EBOOT.ELF`, `disc.iso`, `ms0/`; settings, caches and logs are kept there too).
+2. `make game ISO=image.iso ELF=EBOOT.ELF` prepares the game directory `game` (`EBOOT.ELF`, `disc.iso`, `ms0/`; settings, caches and logs are kept there too).
 3. `make generate`, then `make yokuma`
 4. `make overlays` (the longest step, resumable)
 5. `make run`, or `out/mhp3rd/bin/yokuma <game_dir>`
@@ -41,4 +41,4 @@ yokuma is not affiliated with, authorized or endorsed by CAPCOM, Sony or any of 
 
 ## License
 
-MIT (see [`LICENSE`](LICENSE)), except for the ad hoc networking in [`profiles/mhp3rd/host/adhoc`](profiles/mhp3rd/host/adhoc), which is under the GNU GPL, version 3 or later, with the Classpath exception. Third-party components and their licenses are listed in [`profiles/mhp3rd/THIRD_PARTY_NOTICES.md`](profiles/mhp3rd/THIRD_PARTY_NOTICES.md) and [`docs/SOURCE_PROVENANCE.md`](docs/SOURCE_PROVENANCE.md).
+MIT (see [`LICENSE`](LICENSE)), except for the ad hoc networking in [`legacy/adhoc`](legacy/adhoc), which is under the GNU GPL, version 3 or later, with the Classpath exception. Third-party components and their licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`docs/SOURCE_PROVENANCE.md`](docs/SOURCE_PROVENANCE.md).

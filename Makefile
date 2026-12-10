@@ -3,7 +3,7 @@
 
 BUILD_DIR ?= out/mhp3rd
 JOBS ?= 2
-GAME_DIR ?= profiles/mhp3rd/game
+GAME_DIR ?= game
 CMAKE_ARGS ?=
 BIN := $(BUILD_DIR)/bin/yokuma
 # The four renderer UI variants repeat the default one and take most of the test time.
@@ -14,7 +14,7 @@ UI_VARIANTS := renderer_ui_(compat|legacy|opaque_legacy|checked)
 help:
 	@printf '%s\n' \
 	  'make configure CMAKE_ARGS="..."  Configure BUILD_DIR (out/mhp3rd)' \
-	  'make game ISO=x.iso ELF=x.elf    Prepare profiles/mhp3rd/game from your copy' \
+	  'make game ISO=x.iso ELF=x.elf    Prepare game/ from your copy' \
 	  'make generate                    Recompile EBOOT.ELF to C++ and reconfigure' \
 	  'make yokuma                      Build the program' \
 	  'make overlays                    Recompile the 355 code overlays (resumable)' \
@@ -29,20 +29,20 @@ help:
 	  'Overrides: BUILD_DIR JOBS GAME_DIR CMAKE_ARGS SCENARIO CUT RECORDING'
 
 configure:
-	cmake -S . -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_PROFILE=mhp3rd -DMHP3RD_RENDERER_TESTS=ON $(CMAKE_ARGS)
+	cmake -S . -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Release -DMHP3RD_RENDERER_TESTS=ON $(CMAKE_ARGS)
 
 game:
-	profiles/mhp3rd/scripts/prepare_game.sh "$(ISO)" "$(ELF)"
+	scripts/prepare_game.sh "$(ISO)" "$(ELF)"
 
 generate:
-	profiles/mhp3rd/scripts/generate.sh $(BUILD_DIR)
+	scripts/generate.sh $(BUILD_DIR)
 	cmake $(BUILD_DIR)
 
 yokuma:
 	cmake --build $(BUILD_DIR) --target yokuma -j $(JOBS)
 
 overlays:
-	profiles/mhp3rd/scripts/build_overlays.sh $(BUILD_DIR) $(JOBS)
+	scripts/build_overlays.sh $(BUILD_DIR) $(JOBS)
 
 run:
 	$(BIN) $(GAME_DIR)
@@ -53,25 +53,25 @@ smoke:
 	@echo 'smoke: booted to demo_task'
 
 record replay:
-	BIN=$(BIN) GAME_DIR=$(GAME_DIR) python3 profiles/mhp3rd/scripts/scenario.py $@ "$(SCENARIO)"
+	BIN=$(BIN) GAME_DIR=$(GAME_DIR) python3 scripts/scenario.py $@ "$(SCENARIO)"
 
 trace:
-	python3 profiles/mhp3rd/scripts/trace_cut.py profiles/mhp3rd/cuts/$(CUT).json $(BUILD_DIR)
+	python3 scripts/trace_cut.py cuts/$(CUT).json $(BUILD_DIR)
 	cmake $(BUILD_DIR)
 	cmake --build $(BUILD_DIR) --target cut_$(CUT) -j $(JOBS)
 
 bench:
-	cargo build --release --manifest-path profiles/mhp3rd/native/Cargo.toml --target-dir $(BUILD_DIR)/native
-	$(BUILD_DIR)/native/release/bench profiles/mhp3rd/cuts/$(CUT).json "$(RECORDING)"
+	cargo build --release --manifest-path Cargo.toml --target-dir $(BUILD_DIR)/native
+	$(BUILD_DIR)/native/release/bench cuts/$(CUT).json "$(RECORDING)"
 
 test test-quick: export MHP3RD_NO_FOCUS=1
 
 test-quick:
 	cmake --build $(BUILD_DIR) --target psprecomp_test_binaries -j $(JOBS)
 	timeout 900 ctest --test-dir $(BUILD_DIR) -j $(JOBS) --timeout 300 --output-on-failure -E "$(UI_VARIANTS)"
-	python3 profiles/mhp3rd/tests/tool_security_tests.py
+	python3 tests/tool_security_tests.py
 
 test: smoke
 	cmake --build $(BUILD_DIR) --target psprecomp_test_binaries -j $(JOBS)
 	timeout 1800 ctest --test-dir $(BUILD_DIR) -j $(JOBS) --timeout 300 --output-on-failure
-	python3 profiles/mhp3rd/tests/tool_security_tests.py
+	python3 tests/tool_security_tests.py
