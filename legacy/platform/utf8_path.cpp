@@ -58,11 +58,6 @@ std::optional<std::string> environment_utf8(const char *name) {
     return narrow(value);
 }
 
-void use_utf8_console() {
-    SetConsoleOutputCP(CP_UTF8);
-    SetConsoleCP(CP_UTF8);
-}
-
 std::string folder_url(const std::filesystem::path &path) {
     std::filesystem::path native = path;
     native.make_preferred();
@@ -76,8 +71,6 @@ std::optional<std::string> environment_utf8(const char *name) {
     if (value == nullptr) return std::nullopt;
     return std::string(value);
 }
-
-void use_utf8_console() {}
 
 std::string folder_url(const std::filesystem::path &path) {
     std::string url = "file://";

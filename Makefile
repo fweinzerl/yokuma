@@ -61,7 +61,7 @@ trace:
 	cmake --build $(BUILD_DIR) --target cut_$(CUT) -j $(JOBS)
 
 bench:
-	cargo build --release --manifest-path Cargo.toml --target-dir $(BUILD_DIR)/native
+	MHP3RD_LINK_ARGS=$(BUILD_DIR)/link_args.txt cargo build --release --bin bench --manifest-path Cargo.toml --target-dir $(BUILD_DIR)/native
 	$(BUILD_DIR)/native/release/bench cuts/$(CUT).json "$(RECORDING)"
 
 test test-quick: export MHP3RD_NO_FOCUS=1

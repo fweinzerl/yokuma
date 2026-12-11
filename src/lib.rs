@@ -5,7 +5,7 @@ mod frame_list;
 mod glyphs;
 pub mod seam;
 mod sound_driver;
-mod start;
+pub mod start;
 mod text;
 
 const COUNT: usize = sound_driver::game::ENTRIES.len() + frame_list::game::ENTRIES.len() + text::game::ENTRIES.len();

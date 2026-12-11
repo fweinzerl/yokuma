@@ -26,9 +26,6 @@ namespace mhp3rd {
 // An environment variable that names a path; empty when unset or empty.
 [[nodiscard]] std::filesystem::path environment_path(const char *name);
 
-// Lets the console show the UTF-8 the host prints (Windows); nothing elsewhere.
-void use_utf8_console();
-
 // What SDL_OpenURL needs to show a folder in the file manager: a file:// URL,
 // or on Windows the path itself, which the shell opens as it is.
 [[nodiscard]] std::string folder_url(const std::filesystem::path &path);

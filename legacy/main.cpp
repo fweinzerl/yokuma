@@ -1,6 +1,5 @@
 #include "mhp3rd_profile.hpp"
 
-#include "app_paths.hpp"
 #include "platform/utf8_path.hpp"
 
 #include "adhoc/client.hpp"
@@ -25,7 +24,6 @@
 #include "psprecomp/elf32.hpp"
 #include "psprecomp/interpreter.hpp"
 #include "psprecomp/runtime.hpp"
-#include "psprecomp/sha256.hpp"
 
 #if defined(MHP3RD_CAMERA_HELPER_UNIT)
 // Declared here rather than through generated_units.hpp, which corpora
@@ -40,7 +38,6 @@ void MHP3RD_CAMERA_HELPER_UNIT(Runtime &, AllegrexContext &);
 #include <chrono>
 #include <csignal>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -48,54 +45,7 @@ void MHP3RD_CAMERA_HELPER_UNIT(Runtime &, AllegrexContext &);
 #include <string>
 #include <thread>
 
-#if defined(__linux__)
-#include <sys/resource.h>
-#include <unistd.h>
-#endif
-
 namespace {
-
-// config/nids.csv, compiled in (see scripts/embed_nids.cmake), so the program
-// needs nothing from the checkout it was built in.
-struct EmbeddedNid {
-    const char *library;
-    std::uint32_t nid;
-    const char *name;
-};
-constexpr EmbeddedNid kEmbeddedNids[] = {
-#include "nid_table.inc"
-};
-
-#if defined(__linux__)
-// Chained AOT calls nest native frames deeply and need the 64 MiB stack the
-// other platforms get from their linker. ELF has no such option: the main
-// thread's stack is sized by RLIMIT_STACK when the program starts, so raise the
-// limit and start again once. A launcher that already ran `ulimit -s 65536`
-// never gets here.
-void ensure_main_stack(char **argv) {
-    constexpr rlim_t kWanted = 64ull * 1024u * 1024u;
-    constexpr const char *kMarker = "MHP3RD_STACK_RAISED";
-    rlimit limit{};
-    if (getrlimit(RLIMIT_STACK, &limit) != 0) return;
-    if (limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur >= kWanted) return;
-    if (std::getenv(kMarker) != nullptr) return;
-    const rlim_t target = limit.rlim_max == RLIM_INFINITY || limit.rlim_max >= kWanted ? kWanted : limit.rlim_max;
-    if (target <= limit.rlim_cur) {
-        std::cerr << "warning: the stack is limited to " << (limit.rlim_cur >> 20)
-                  << " MiB and cannot be raised to 64 MiB\n";
-        return;
-    }
-    limit.rlim_cur = target;
-    if (setrlimit(RLIMIT_STACK, &limit) != 0) return;
-    setenv(kMarker, "1", 1);
-    // Through the resolved path: executing /proc/self/exe itself would rename
-    // the process to "exe".
-    const std::filesystem::path self = mhp3rd::executable_path();
-    execv(self.empty() ? "/proc/self/exe" : self.c_str(), argv);
-    // Still here: carry on with the stack there is.
-    std::cerr << "warning: could not restart with a larger stack; deep call chains may overflow\n";
-}
-#endif
 
 std::atomic<bool> stop_server{false};
 
@@ -146,7 +96,14 @@ struct Game {
     std::uint32_t entry{};
 };
 
-extern "C" Game *load_game(const char *game_dir_utf8, const std::uint32_t *entries, std::size_t entry_count,
+struct Nid {
+    const char *library;
+    std::uint32_t nid;
+    const char *name;
+};
+
+extern "C" Game *load_game(const char *game_dir_utf8, const char *executable_utf8, const char *disc_image_utf8,
+    bool supported, const Nid *nids, std::size_t nid_count, const std::uint32_t *entries, std::size_t entry_count,
     [[maybe_unused]] const std::uint8_t *font, [[maybe_unused]] std::size_t font_size) {
     mhp3rd::seam::set_entries(entries, entry_count);
 #if defined(MHP3RD_HAS_RENDERER)
@@ -155,18 +112,10 @@ extern "C" Game *load_game(const char *game_dir_utf8, const std::uint32_t *entri
     try {
         const std::filesystem::path game_dir = mhp3rd::path_from_utf8(game_dir_utf8);
         mhp3rd::install::set_game_directory(game_dir);
-        const std::filesystem::path executable = game_dir / mhp3rd::install::kExecutableFile;
+        const std::filesystem::path executable = mhp3rd::path_from_utf8(executable_utf8);
         mhp3rd::ProfilePaths paths;
-        paths.disc_image = game_dir / mhp3rd::install::kDiscImageFile;
+        paths.disc_image = mhp3rd::path_from_utf8(disc_image_utf8);
         paths.memory_stick = mhp3rd::memory_stick_directory(game_dir);
-        for (const std::filesystem::path &needed : {executable, paths.disc_image})
-            if (!std::filesystem::is_regular_file(needed))
-                throw psprecomp::Error("missing " + mhp3rd::path_to_utf8(needed) +
-                    " (prepare the game directory with scripts/prepare_game.sh)");
-
-        const std::string sha256 = psprecomp::sha256_file(executable);
-        if (sha256 != mhp3rd::install::kExecutableSha256)
-            std::cerr << "warning: unsupported executable hash " << sha256 << "\n";
 
         const psprecomp::Elf32Image elf = psprecomp::Elf32Image::from_file(executable);
         if (elf.required_ram_size(mhp3rd::kLoadBase) != mhp3rd::kGuestRamBytes)
@@ -175,7 +124,7 @@ extern "C" Game *load_game(const char *game_dir_utf8, const std::uint32_t *entri
         auto game = std::make_unique<Game>();
         psprecomp::Runtime &runtime = game->runtime;
         game->entry = elf.runtime_entry(mhp3rd::kLoadBase);
-        for (const EmbeddedNid &entry : kEmbeddedNids) runtime.nids().add(entry.library, entry.nid, entry.name);
+        for (std::size_t i = 0; i < nid_count; ++i) runtime.nids().add(nids[i].library, nids[i].nid, nids[i].name);
         (void)elf.load_and_relocate(runtime.memory(), mhp3rd::kLoadBase);
         {
             psprecomp::FunctionRegistrationScope scope(runtime, &mhp3rd::seam::observe_registration);
@@ -183,20 +132,16 @@ extern "C" Game *load_game(const char *game_dir_utf8, const std::uint32_t *entri
         }
         mhp3rd::install_profile(runtime, elf, paths);
         runtime.cpu().pc = game->entry;
-        if (sha256 == mhp3rd::install::kExecutableSha256) (void)mhp3rd::camera::prepare_game_aspect(runtime);
+        if (supported) (void)mhp3rd::camera::prepare_game_aspect(runtime);
 #if defined(MHP3RD_CAMERA_HELPER_UNIT)
         // CMake names the generated unit that holds the camera's rotation
         // helper, so a new partition of the code cannot hand the camera the
         // wrong one.
-        if (sha256 == mhp3rd::install::kExecutableSha256)
+        if (supported)
             (void)mhp3rd::camera::prepare_game_camera(runtime, &psprecomp::MHP3RD_CAMERA_HELPER_UNIT);
 #endif
 
-        std::cout << "yokuma PSP bootstrap\n"
-                  << "Executable: " << mhp3rd::path_to_utf8(executable) << "\n"
-                  << "SHA-256:    " << sha256 << "\n"
-                  << "Disc image: " << mhp3rd::path_to_utf8(paths.disc_image) << "\n"
-                  << "Entry:      " << psprecomp::hex32(game->entry) << "\n"
+        std::cout << "Entry:      " << psprecomp::hex32(game->entry) << "\n"
                   << "Functions:  " << runtime.function_count() << "\n";
         if (runtime.function_count() == 0u)
             throw psprecomp::Error("no generated functions are linked: run scripts/generate.sh and rebuild");
@@ -266,7 +211,8 @@ extern "C" void close_game(Game *game) {
 
 struct Host {
     int (*adhoc_server)(std::uint16_t);
-    Game *(*load)(const char *, const std::uint32_t *, std::size_t, const std::uint8_t *, std::size_t);
+    Game *(*load)(const char *, const char *, const char *, bool, const Nid *, std::size_t, const std::uint32_t *, std::size_t,
+        const std::uint8_t *, std::size_t);
     mhp3rd::seam::Halt (*run)(Game *);
     void (*call)(Game *, std::uint32_t, const std::uint32_t *, std::uint32_t);
     void (*call_original)(Game *, std::uint32_t);
@@ -277,17 +223,11 @@ struct Host {
     void (*close)(Game *);
 };
 
-extern "C" int yokuma_main(const Host *host);
-
 } // namespace
 
-// Rust drives the start (src/start.rs) through these steps.
-int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
-#if defined(__linux__)
-    ensure_main_stack(argv);
-#endif
-    mhp3rd::use_utf8_console();
-    static constexpr Host host{adhoc_server, load_game, run_game, call_game, call_original_game, finish_game, game_thread, game_result,
-        game_caller, close_game};
-    return yokuma_main(&host);
+// Rust owns the process and drives the start (src/start.rs) through these steps.
+extern "C" const Host *yokuma_host() {
+    static constexpr Host host{adhoc_server, load_game, run_game, call_game, call_original_game, finish_game, game_thread,
+        game_result, game_caller, close_game};
+    return &host;
 }

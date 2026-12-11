@@ -374,9 +374,11 @@ set_source_files_properties(third_party/tiny_aes/aes.c PROPERTIES LANGUAGE CXX)
 # the executable, which exports their symbols to the overlay libraries.
 # The native code, a Rust static library built by cargo.
 set(MHP3RD_NATIVE_LIB "${CMAKE_BINARY_DIR}/native/release/libyokuma_native.a")
+set(MHP3RD_LINK_ARGS "${CMAKE_BINARY_DIR}/link_args.txt")
 file(GLOB_RECURSE MHP3RD_NATIVE_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/*.rs")
 add_custom_command(OUTPUT "${MHP3RD_NATIVE_LIB}"
-    COMMAND cargo build --release --manifest-path "${PROJECT_SOURCE_DIR}/Cargo.toml"
+    COMMAND ${CMAKE_COMMAND} -E env MHP3RD_LINK_ARGS=${MHP3RD_LINK_ARGS}
+        cargo build --release --lib --manifest-path "${PROJECT_SOURCE_DIR}/Cargo.toml"
         --target-dir "${CMAKE_BINARY_DIR}/native"
     DEPENDS "${PROJECT_SOURCE_DIR}/Cargo.toml" ${MHP3RD_NATIVE_SOURCES}
     COMMENT "Building the native code"
@@ -397,76 +399,121 @@ set(MHP3RD_PROGRAM_SOURCES
     ${MHP3RD_HOST_SOURCES}
     ${MHP3RD_RENDERER_SOURCES}
     $<TARGET_OBJECTS:mhp3rd_generated>)
-add_executable(yokuma ${MHP3RD_PROGRAM_SOURCES})
+add_library(yokuma_host STATIC ${MHP3RD_PROGRAM_SOURCES})
 if(MHP3RD_RENDERER)
-    add_dependencies(yokuma mhp3rd_shaders mhp3rd_version)
+    add_dependencies(yokuma_host mhp3rd_shaders mhp3rd_version)
     # The sink opens its own SDL audio subsystem, so it only needs SDL to exist.
-    target_compile_definitions(yokuma PRIVATE MHP3RD_HAS_RENDERER=1 MHP3RD_HAS_SDL_AUDIO=1 MHP3RD_HAS_SDL=1)
-    target_include_directories(yokuma PRIVATE
+    target_compile_definitions(yokuma_host PRIVATE MHP3RD_HAS_RENDERER=1 MHP3RD_HAS_SDL_AUDIO=1 MHP3RD_HAS_SDL=1)
+    target_include_directories(yokuma_host PRIVATE
         "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders"
         "${CMAKE_CURRENT_BINARY_DIR}/generated_version"
         "${PROJECT_SOURCE_DIR}/third_party/imgui")
-    target_link_libraries(yokuma PRIVATE SDL3::SDL3 Vulkan::Vulkan)
+    target_link_libraries(yokuma_host PRIVATE SDL3::SDL3 Vulkan::Vulkan)
 endif()
 # The host only: the generated code never sees FFmpeg.
-mhp3rd_use_ffmpeg(yokuma)
-target_include_directories(yokuma PRIVATE
+mhp3rd_use_ffmpeg(yokuma_host)
+target_include_directories(yokuma_host PRIVATE
     "${PROJECT_SOURCE_DIR}/legacy"
     "${PROJECT_SOURCE_DIR}/third_party"
     "${PROJECT_SOURCE_DIR}/generated")
-target_link_libraries(yokuma PRIVATE psprecomp_core mhp3rd_native ${CMAKE_DL_LIBS})
+target_link_libraries(yokuma_host PRIVATE psprecomp_core ${CMAKE_DL_LIBS})
 if(WIN32)
     # The ad hoc client's and server's sockets, and the list of interfaces;
     # ShellExecuteW, which imgui opens links with.
-    target_link_libraries(yokuma PRIVATE ws2_32 iphlpapi shell32)
+    target_link_libraries(yokuma_host PRIVATE ws2_32 iphlpapi shell32)
 endif()
 find_package(Threads REQUIRED)
-target_link_libraries(yokuma PRIVATE Threads::Threads)
-# The overlay libraries resolve psprecomp and runtime symbols against the
-# executable that loads them, so it has to export them.
-set_target_properties(yokuma PROPERTIES
-    ENABLE_EXPORTS TRUE
-    WINDOWS_EXPORT_ALL_SYMBOLS TRUE)
+target_link_libraries(yokuma_host PRIVATE Threads::Threads)
 # Only main.cpp needs the camera helper's unit; keeping it off the target keeps
 # it off every other unit's command line.
 if(MHP3RD_CAMERA_HELPER_UNIT)
     set_property(SOURCE legacy/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         MHP3RD_CAMERA_HELPER_UNIT=${MHP3RD_CAMERA_HELPER_UNIT})
 endif()
-# The NID table is compiled in, so the program reads nothing from the checkout
-# it was built in.
-set(MHP3RD_NIDS_CSV "${PROJECT_SOURCE_DIR}/config/nids.csv")
-set(MHP3RD_NIDS_INC "${CMAKE_CURRENT_BINARY_DIR}/generated_nids/nid_table.inc")
-add_custom_command(
-    OUTPUT "${MHP3RD_NIDS_INC}"
-    COMMAND ${CMAKE_COMMAND} -DINPUT=${MHP3RD_NIDS_CSV} -DOUTPUT=${MHP3RD_NIDS_INC}
-            -P "${PROJECT_SOURCE_DIR}/scripts/embed_nids.cmake"
-    DEPENDS "${MHP3RD_NIDS_CSV}" "${PROJECT_SOURCE_DIR}/scripts/embed_nids.cmake"
-    COMMENT "Embedding the NID table")
-target_sources(yokuma PRIVATE "${MHP3RD_NIDS_INC}")
-target_include_directories(yokuma PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated_nids")
+set_target_properties(yokuma_host PROPERTIES JOB_POOL_COMPILE psprecomp_generated)
 
-set_target_properties(yokuma PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    JOB_POOL_COMPILE psprecomp_generated)
+# Cargo links the program: the host library whole (the generated units register themselves with static initializers),
+# what the host needs, and the platform's stack and export options, one argument per line for build.rs.
+# Resolves a target's libraries to files or flags.
+function(mhp3rd_link_inputs out)
+    set(result)
+    foreach(item IN LISTS ARGN)
+        if(TARGET ${item})
+            get_target_property(type ${item} TYPE)
+            get_target_property(deps ${item} INTERFACE_LINK_LIBRARIES)
+            if(NOT type STREQUAL "INTERFACE_LIBRARY" AND NOT type STREQUAL "OBJECT_LIBRARY")
+                get_target_property(file ${item} IMPORTED_IMPLIB)
+                if(NOT file)
+                    get_target_property(file ${item} LOCATION)
+                endif()
+                list(APPEND deps "${file}")
+                if(file AND NOT WIN32)
+                    get_filename_component(dir "${file}" DIRECTORY)
+                    list(APPEND result "-Wl,-rpath,${dir}")
+                endif()
+            endif()
+            list(FILTER deps EXCLUDE REGEX "-NOTFOUND$")
+            if(deps)
+                mhp3rd_link_inputs(nested ${deps})
+                list(APPEND result ${nested})
+            endif()
+        elseif(item MATCHES "^[A-Za-z0-9_]+$" AND MSVC)
+            list(APPEND result "${item}.lib")
+        elseif(item MATCHES "^[A-Za-z0-9_]+$")
+            list(APPEND result "-l${item}")
+        else()
+            list(APPEND result "${item}")
+        endif()
+    endforeach()
+    set(${out} "${result}" PARENT_SCOPE)
+endfunction()
+get_target_property(MHP3RD_HOST_LIBS yokuma_host LINK_LIBRARIES)
+mhp3rd_link_inputs(MHP3RD_HOST_LIBS ${MHP3RD_HOST_LIBS})
+if(MSVC)
+    set(MHP3RD_LINK_PLATFORM "/WHOLEARCHIVE:$<TARGET_FILE:yokuma_host>" /STACK:67108864)
+elseif(APPLE)
+    set(MHP3RD_LINK_PLATFORM "-Wl,-force_load,$<TARGET_FILE:yokuma_host>" -Wl,-export_dynamic -Wl,-stack_size,0x4000000)
+else()
+    set(MHP3RD_LINK_PLATFORM -Wl,--whole-archive "$<TARGET_FILE:yokuma_host>" -Wl,--no-whole-archive -Wl,--export-dynamic)
+endif()
+if(NOT MSVC)
+    list(TRANSFORM CMAKE_CXX_IMPLICIT_LINK_LIBRARIES PREPEND "-l" OUTPUT_VARIABLE MHP3RD_CXX_RUNTIME)
+    list(APPEND MHP3RD_LINK_PLATFORM ${MHP3RD_CXX_RUNTIME})
+endif()
+if(MHP3RD_FFMPEG_RPATH)
+    list(APPEND MHP3RD_LINK_PLATFORM "-Wl,-rpath,${MHP3RD_FFMPEG_RPATH}")
+endif()
+string(REPLACE "," "$<COMMA>" MHP3RD_HOST_LIBS "${MHP3RD_HOST_LIBS}")
+list(JOIN MHP3RD_LINK_PLATFORM "\n" MHP3RD_LINK_CONTENT)
+file(GENERATE OUTPUT "${MHP3RD_LINK_ARGS}" CONTENT "${MHP3RD_LINK_CONTENT}\n$<JOIN:${MHP3RD_HOST_LIBS},\n>\n")
+
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/bin/yokuma"
+    COMMAND ${CMAKE_COMMAND} -E env MHP3RD_LINK_ARGS=${MHP3RD_LINK_ARGS}
+            cargo build --release --bin yokuma --manifest-path "${PROJECT_SOURCE_DIR}/Cargo.toml"
+            --target-dir "${CMAKE_BINARY_DIR}/native"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_BINARY_DIR}/native/release/yokuma" "${CMAKE_BINARY_DIR}/bin/yokuma"
+    DEPENDS yokuma_host "${MHP3RD_LINK_ARGS}" "${PROJECT_SOURCE_DIR}/Cargo.toml" "${PROJECT_SOURCE_DIR}/build.rs" ${MHP3RD_NATIVE_SOURCES}
+    COMMENT "Linking the program"
+    VERBATIM)
+add_custom_target(yokuma ALL DEPENDS "${CMAKE_BINARY_DIR}/bin/yokuma")
 
 # Developer tools (legacy/debug): the menu's Debug page, with cheats for testing,
 # and the command file that drives it from a script, shown only when
 # MHP3RD_DEBUG_MENU=1 is set at run time.
 option(MHP3RD_DEBUG_MENU "Compile the developer tools (Debug page)" ON)
 if(MHP3RD_DEBUG_MENU)
-    target_sources(yokuma PRIVATE
+    target_sources(yokuma_host PRIVATE
         legacy/debug/debug_console.cpp
         legacy/debug/debug_tools.cpp
         legacy/debug/encounter.cpp
         legacy/debug/game_state.cpp
         legacy/debug/quest_start.cpp)
     if(MHP3RD_RENDERER)
-        target_sources(yokuma PRIVATE legacy/ui/debug_screen.cpp)
+        target_sources(yokuma_host PRIVATE legacy/ui/debug_screen.cpp)
     endif()
-    target_compile_definitions(yokuma PRIVATE MHP3RD_DEBUG_MENU=1)
+    target_compile_definitions(yokuma_host PRIVATE MHP3RD_DEBUG_MENU=1)
     if(MHP3RD_ENCOUNTER_HELPER_UNIT)
-        target_compile_definitions(yokuma PRIVATE MHP3RD_ENCOUNTER_HELPER_UNIT=${MHP3RD_ENCOUNTER_HELPER_UNIT})
+        target_compile_definitions(yokuma_host PRIVATE MHP3RD_ENCOUNTER_HELPER_UNIT=${MHP3RD_ENCOUNTER_HELPER_UNIT})
     endif()
     message(STATUS "mhp3rd: developer tools compiled in (shown with MHP3RD_DEBUG_MENU=1)")
 
@@ -883,20 +930,13 @@ if(MSVC)
     get_property(mhp3rd_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS mhp3rd_targets)
         get_target_property(target_type ${target} TYPE)
-        if((target STREQUAL "yokuma" OR target MATCHES "^mhp3rd_.*_tests$")
+        if((target STREQUAL "yokuma_host" OR target MATCHES "^mhp3rd_.*_tests$")
                 AND NOT target_type STREQUAL "UTILITY")
             target_compile_options(${target} PRIVATE /utf-8)
         endif()
     endforeach()
 endif()
 
-# Chained AOT calls nest native frames; give the guest-executing main thread
-# the same 64 MiB stack the Windows profiles use.
-if(MSVC)
-    target_link_options(yokuma PRIVATE /STACK:67108864)
-elseif(APPLE)
-    target_link_options(yokuma PRIVATE "LINKER:-stack_size,0x4000000")
-endif()
 
 # Recompiled overlay corpora, produced by scripts/add_overlay.py. Each directory
 # under overlays/ holds one corpus and becomes one shared module that the host
@@ -1038,7 +1078,7 @@ if(PSPRECOMP_BUILD_TESTS)
 endif()
 
 # Synthetic HLE suites link the real headless host with a public empty registry.
-add_library(mhp3rd_test_host STATIC ${MHP3RD_HOST_SOURCES} legacy/generated_stub.cpp "${MHP3RD_NIDS_INC}")
+add_library(mhp3rd_test_host STATIC ${MHP3RD_HOST_SOURCES} legacy/generated_stub.cpp)
 target_link_libraries(mhp3rd_test_host PUBLIC mhp3rd_native)
 add_executable(mhp3rd_damage_numbers_tests tests/damage_numbers_tests.cpp)
 target_link_libraries(mhp3rd_damage_numbers_tests PRIVATE mhp3rd_test_host)
@@ -1048,8 +1088,7 @@ if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME mhp3rd_damage_numbers_tests COMMAND mhp3rd_damage_numbers_tests)
 endif()
 target_include_directories(mhp3rd_test_host PUBLIC
-    "${PROJECT_SOURCE_DIR}/legacy" "${PROJECT_SOURCE_DIR}/third_party"
-    "${CMAKE_CURRENT_BINARY_DIR}/generated_nids")
+    "${PROJECT_SOURCE_DIR}/legacy" "${PROJECT_SOURCE_DIR}/third_party")
 target_link_libraries(mhp3rd_test_host PUBLIC psprecomp_core Threads::Threads ${CMAKE_DL_LIBS})
 mhp3rd_use_ffmpeg(mhp3rd_test_host)
 if(WIN32)
@@ -1120,7 +1159,6 @@ if(MHP3RD_RENDERER_TESTS)
         target_compile_definitions(mhp3rd_renderer_ui_tests PRIVATE MHP3RD_DEBUG_MENU=1)
     endif()
     add_dependencies(mhp3rd_renderer_ui_tests mhp3rd_shaders mhp3rd_version)
-    target_sources(mhp3rd_renderer_ui_tests PRIVATE "${MHP3RD_NIDS_INC}")
     target_compile_definitions(mhp3rd_renderer_ui_tests PRIVATE MHP3RD_HAS_RENDERER=1 MHP3RD_HAS_SDL_AUDIO=1 MHP3RD_HAS_SDL=1
         PSPRECOMP_TEST_NIDS_CSV="${PROJECT_SOURCE_DIR}/config/nids.csv"
         MHP3RD_TEST_FONT="${PROJECT_SOURCE_DIR}/third_party/noto_sans_cjk_jp/NotoSansCJKjp-Regular.otf")
@@ -1128,8 +1166,7 @@ if(MHP3RD_RENDERER_TESTS)
         "${PROJECT_SOURCE_DIR}/legacy" "${PROJECT_SOURCE_DIR}/third_party"
         "${PROJECT_SOURCE_DIR}/third_party/imgui"
         "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders"
-        "${CMAKE_CURRENT_BINARY_DIR}/generated_version"
-        "${CMAKE_CURRENT_BINARY_DIR}/generated_nids")
+        "${CMAKE_CURRENT_BINARY_DIR}/generated_version")
     target_link_libraries(mhp3rd_renderer_ui_tests PRIVATE psprecomp_core mhp3rd_native SDL3::SDL3 Vulkan::Vulkan Threads::Threads ${CMAKE_DL_LIBS})
     mhp3rd_use_ffmpeg(mhp3rd_renderer_ui_tests)
     if(WIN32)

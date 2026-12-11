@@ -17,8 +17,6 @@ namespace mhp3rd::install {
 //   settings.ini   the player's settings
 //
 // and the pipeline caches, logs/, screenshots/, textures/ and save-backups/.
-inline constexpr const char *kExecutableFile = "EBOOT.ELF";
-inline constexpr const char *kDiscImageFile = "disc.iso";
 inline constexpr const char *kSettingsFile = "settings.ini";
 
 // Set once at start, from the game_dir argument or MHP3RD_GAME_DIR.
